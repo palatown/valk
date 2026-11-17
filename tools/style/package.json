@@ -1,0 +1,11 @@
+{
+  "name": "valk-style",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build-style.js"
+  },
+  "dependencies": {
+    "@protomaps/basemaps": "5.7.2"
+  }
+}
