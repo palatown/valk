@@ -8,3 +8,4 @@ captures/
 node_modules/
 *.pmtiles
 tools/bin/
+maps/
