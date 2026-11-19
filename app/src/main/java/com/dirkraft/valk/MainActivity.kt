@@ -54,6 +54,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import com.dirkraft.valk.ui.ChooserCard
 import com.dirkraft.valk.ui.DetailsCard
 import com.dirkraft.valk.ui.FolderSheet
+import com.dirkraft.valk.ui.BaseMap
+import com.dirkraft.valk.ui.BaseMaps
 import com.dirkraft.valk.ui.ItemsLayer
 import com.dirkraft.valk.ui.SettingsSheet
 import kotlinx.coroutines.Dispatchers
@@ -96,6 +98,9 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     var showFolders by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     val lineWidth by vm.lineWidth.collectAsStateWithLifecycle()
+    val baseMap by vm.baseMap.collectAsStateWithLifecycle()
+    val relief by vm.relief.collectAsStateWithLifecycle()
+    val reliefStrength by vm.reliefStrength.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
 
@@ -138,7 +143,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
-        if (!tiles.exists()) {
+        if (baseMap == BaseMap.VECTOR && !tiles.exists()) {
             Text(
                 "No map file yet. Push one to:\n${tiles.absolutePath}",
                 color = Color.White,
@@ -167,7 +172,12 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     if (showSettings) {
         // No scrim: the map behind shows changes live.
         ModalBottomSheet(onDismissRequest = { showSettings = false }, scrimColor = Color.Transparent) {
-            SettingsSheet(lineWidth = lineWidth, onLineWidth = vm::setLineWidth)
+            SettingsSheet(
+                lineWidth = lineWidth, onLineWidth = vm::setLineWidth,
+                baseMap = baseMap, onBaseMap = vm::setBaseMap,
+                relief = relief, onRelief = vm::setRelief,
+                reliefStrength = reliefStrength, onReliefStrength = vm::setReliefStrength,
+            )
         }
     }
 
@@ -202,8 +212,6 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 .target(LatLng(47.72, -122.34)) // north Seattle
                 .zoom(10.0)
                 .build()
-            val json = context.assets.open("style.json").bufferedReader().use { it.readText() }
-                .replace("{PMTILES_URL}", "pmtiles://file://${tiles.absolutePath}")
             val tapRadius = 16 * context.resources.displayMetrics.density
             m.addOnMapClickListener { ll ->
                 val pt = m.projection.toScreenLocation(ll)
@@ -213,11 +221,21 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 vm.tapped(hits.mapNotNull { it.getStringProperty("id") }.distinct())
                 true
             }
-            m.setStyle(Style.Builder().fromJson(json)) { s ->
-                ItemsLayer.install(s)
-                style = s
-            }
         }
+    }
+
+    // A new style for each base map; the effects keyed on style re-add tracks, relief, location.
+    LaunchedEffect(map, baseMap) {
+        val m = map ?: return@LaunchedEffect
+        style = null
+        m.setStyle(Style.Builder().fromJson(BaseMaps.styleJson(context, baseMap, tiles))) { s ->
+            ItemsLayer.install(s)
+            style = s
+        }
+    }
+
+    LaunchedEffect(style, relief, reliefStrength) {
+        style?.let { BaseMaps.setRelief(it, relief, reliefStrength) }
     }
 
     LaunchedEffect(style, visible) {

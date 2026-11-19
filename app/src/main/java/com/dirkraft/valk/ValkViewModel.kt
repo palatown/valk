@@ -13,6 +13,7 @@ import com.dirkraft.valk.data.Item
 import com.dirkraft.valk.data.Library
 import com.dirkraft.valk.data.OutboundSync
 import com.dirkraft.valk.data.ValkDb
+import com.dirkraft.valk.ui.BaseMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -45,6 +46,15 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         lineWidth.value = w
         prefs.edit().putFloat(KEY_LINE_WIDTH, w).apply()
     }
+
+    /** Preference: base map and shaded relief. */
+    val baseMap = MutableStateFlow(BaseMap.of(prefs.getString(KEY_BASE_MAP, null)))
+    val relief = MutableStateFlow(prefs.getBoolean(KEY_RELIEF, true))
+    val reliefStrength = MutableStateFlow(prefs.getFloat(KEY_RELIEF_STRENGTH, DEFAULT_RELIEF_STRENGTH))
+
+    fun setBaseMap(b: BaseMap) { baseMap.value = b; prefs.edit().putString(KEY_BASE_MAP, b.id).apply() }
+    fun setRelief(on: Boolean) { relief.value = on; prefs.edit().putBoolean(KEY_RELIEF, on).apply() }
+    fun setReliefStrength(s: Float) { reliefStrength.value = s; prefs.edit().putFloat(KEY_RELIEF_STRENGTH, s).apply() }
 
     val hidden = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN, emptySet())!!.toSet())
     /** Outbound sync folder, if one is set. */
@@ -226,6 +236,10 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_LINE_WIDTH = "lineWidth"
         const val DEFAULT_LINE_WIDTH = 3.5f
+        private const val KEY_BASE_MAP = "baseMap"
+        private const val KEY_RELIEF = "relief"
+        private const val KEY_RELIEF_STRENGTH = "reliefStrength"
+        const val DEFAULT_RELIEF_STRENGTH = 0.35f
         private const val RW = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
