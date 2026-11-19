@@ -45,6 +45,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dirkraft.valk.data.Item
 import android.graphics.RectF
+import android.view.Gravity
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.dirkraft.valk.ui.ChooserCard
 import com.dirkraft.valk.ui.DetailsCard
@@ -208,6 +213,19 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         val s = style ?: return@LaunchedEffect
         val features = withContext(Dispatchers.Default) { ItemsLayer.features(visible) }
         ItemsLayer.show(s, features)
+    }
+
+    // Compass (shown when rotated): under the folder button, not in the status bar corner.
+    val density = LocalDensity.current
+    val topInset = WindowInsets.safeDrawing.getTop(density)
+    val endInset = WindowInsets.safeDrawing.getRight(density, LocalLayoutDirection.current)
+    LaunchedEffect(map, topInset, endInset) {
+        val m = map ?: return@LaunchedEffect
+        with(density) {
+            m.uiSettings.compassGravity = Gravity.TOP or Gravity.END
+            // Folder button: 12dp margin + 56dp; compass centered below it.
+            m.uiSettings.setCompassMargins(0, topInset + (12 + 56 + 16).dp.roundToPx(), endInset + (12 + 6).dp.roundToPx(), 0)
+        }
     }
 
     LaunchedEffect(style, selectedPath) {
