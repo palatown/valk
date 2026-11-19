@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
@@ -111,6 +112,9 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val contourStyle by vm.contours.collectAsStateWithLifecycle()
     val contours = remember { ContourLayer(Dem(File(context.filesDir, "dem"))) }
     val sheetState = rememberModalBottomSheetState()
+    // Sheets that change the map live stop at under half the screen, so the map stays in view.
+    val previewSheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val previewMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.45f).dp
     val scope = rememberCoroutineScope()
 
     val visible by vm.visible.collectAsStateWithLifecycle()
@@ -183,19 +187,23 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
 
     if (showSettings) {
         // No scrim: the map behind shows changes live.
-        ModalBottomSheet(onDismissRequest = { showSettings = false }, scrimColor = Color.Transparent) {
-            SettingsSheet(lineWidth = lineWidth, onLineWidth = vm::setLineWidth)
+        ModalBottomSheet(onDismissRequest = { showSettings = false }, scrimColor = Color.Transparent, sheetState = previewSheet) {
+            Box(Modifier.heightIn(max = previewMax)) {
+                SettingsSheet(lineWidth = lineWidth, onLineWidth = vm::setLineWidth)
+            }
         }
     }
 
     if (showLayers) {
-        ModalBottomSheet(onDismissRequest = { showLayers = false }, scrimColor = Color.Transparent) {
-            LayersSheet(
-                baseMap = baseMap, onBaseMap = vm::setBaseMap,
-                relief = relief, onRelief = vm::setRelief,
-                reliefStrength = reliefStrength, onReliefStrength = vm::setReliefStrength,
-                contours = contourStyle, onContours = vm::setContours,
-            )
+        ModalBottomSheet(onDismissRequest = { showLayers = false }, scrimColor = Color.Transparent, sheetState = previewSheet) {
+            Box(Modifier.heightIn(max = previewMax)) {
+                LayersSheet(
+                    baseMap = baseMap, onBaseMap = vm::setBaseMap,
+                    relief = relief, onRelief = vm::setRelief,
+                    reliefStrength = reliefStrength, onReliefStrength = vm::setReliefStrength,
+                    contours = contourStyle, onContours = vm::setContours,
+                )
+            }
         }
     }
 
