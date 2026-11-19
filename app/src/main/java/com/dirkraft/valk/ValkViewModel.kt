@@ -55,6 +55,29 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         if (h.isEmpty()) all else all.filter { !isHidden(it.folder, h) }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    /** The item whose details are showing, by path. */
+    val selectedPath = MutableStateFlow<String?>(null)
+    /** Several items under a tap, waiting for the user to pick one. */
+    private val candidatePaths = MutableStateFlow<List<String>>(emptyList())
+
+    val selected: StateFlow<Item?> = combine(items, selectedPath) { all, p -> p?.let { all.find { it.path == p } } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    val candidates: StateFlow<List<Item>> = combine(items, candidatePaths) { all, ps ->
+        val byPath = all.associateBy { it.path }
+        ps.mapNotNull(byPath::get).sortedByDescending { it.startTime ?: 0 }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    fun select(path: String?) { selectedPath.value = path; candidatePaths.value = emptyList() }
+
+    /** A map tap hit these items (may be empty). */
+    fun tapped(paths: List<String>) {
+        when (paths.size) {
+            0 -> select(null)
+            1 -> select(paths[0])
+            else -> { selectedPath.value = null; candidatePaths.value = paths }
+        }
+    }
+
     /** Depth-first folder list, "" (the root) first. */
     val folders: StateFlow<List<FolderNode>> = items.map(::buildTree).flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())

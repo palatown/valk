@@ -44,6 +44,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dirkraft.valk.data.Item
+import android.graphics.RectF
+import androidx.compose.foundation.layout.navigationBarsPadding
+import com.dirkraft.valk.ui.ChooserCard
+import com.dirkraft.valk.ui.DetailsCard
 import com.dirkraft.valk.ui.FolderSheet
 import com.dirkraft.valk.ui.ItemsLayer
 import kotlinx.coroutines.Dispatchers
@@ -93,6 +97,9 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val status by vm.status.collectAsStateWithLifecycle()
     val lastResult by vm.lastResult.collectAsStateWithLifecycle()
     val syncTree by vm.syncTree.collectAsStateWithLifecycle()
+    val selected by vm.selected.collectAsStateWithLifecycle()
+    val selectedPath by vm.selectedPath.collectAsStateWithLifecycle()
+    val candidates by vm.candidates.collectAsStateWithLifecycle()
 
     var hasLocation by remember {
         mutableStateOf(
@@ -134,6 +141,15 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             )
         }
 
+        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+            val sel = selected
+            if (sel != null) {
+                DetailsCard(sel, onZoom = { map?.let { flyTo(it, sel) } }, onClose = { vm.select(null) })
+            } else if (candidates.isNotEmpty()) {
+                ChooserCard(candidates, onPick = { vm.select(it.path) }, onClose = { vm.select(null) })
+            }
+        }
+
         FloatingActionButton(
             onClick = { showFolders = true },
             modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
@@ -155,6 +171,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 onToggle = vm::setFolderVisible,
                 onItem = { item ->
                     if (!vm.isFolderVisible(item.folder)) vm.setFolderVisible(item.folder, true)
+                    vm.select(item.path)
                     map?.let { flyTo(it, item) }
                     scope.launch { sheetState.hide() }.invokeOnCompletion { showFolders = false }
                 },
@@ -171,6 +188,15 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 .build()
             val json = context.assets.open("style.json").bufferedReader().use { it.readText() }
                 .replace("{PMTILES_URL}", "pmtiles://file://${tiles.absolutePath}")
+            val tapRadius = 16 * context.resources.displayMetrics.density
+            m.addOnMapClickListener { ll ->
+                val pt = m.projection.toScreenLocation(ll)
+                val hits = m.queryRenderedFeatures(
+                    RectF(pt.x - tapRadius, pt.y - tapRadius, pt.x + tapRadius, pt.y + tapRadius), *ItemsLayer.TAPPABLE,
+                )
+                vm.tapped(hits.mapNotNull { it.getStringProperty("id") }.distinct())
+                true
+            }
             m.setStyle(Style.Builder().fromJson(json)) { s ->
                 ItemsLayer.install(s)
                 style = s
@@ -182,6 +208,10 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         val s = style ?: return@LaunchedEffect
         val features = withContext(Dispatchers.Default) { ItemsLayer.features(visible) }
         ItemsLayer.show(s, features)
+    }
+
+    LaunchedEffect(style, selectedPath) {
+        style?.let { ItemsLayer.select(it, selectedPath) }
     }
 
     LaunchedEffect(style, hasLocation) {
