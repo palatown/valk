@@ -55,6 +55,7 @@ import com.dirkraft.valk.ui.ChooserCard
 import com.dirkraft.valk.ui.DetailsCard
 import com.dirkraft.valk.ui.FolderSheet
 import com.dirkraft.valk.ui.ItemsLayer
+import com.dirkraft.valk.ui.SettingsSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -93,6 +94,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var showFolders by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    val lineWidth by vm.lineWidth.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
 
@@ -161,6 +164,13 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         ) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
     }
 
+    if (showSettings) {
+        // No scrim: the map behind shows changes live.
+        ModalBottomSheet(onDismissRequest = { showSettings = false }, scrimColor = Color.Transparent) {
+            SettingsSheet(lineWidth = lineWidth, onLineWidth = vm::setLineWidth)
+        }
+    }
+
     if (showFolders) {
         ModalBottomSheet(onDismissRequest = { showFolders = false }, sheetState = sheetState) {
             FolderSheet(
@@ -170,6 +180,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 lastResult = lastResult,
                 syncFolder = syncTree?.let { vm.syncTreeName() },
                 onImport = { pickImport.launch(null) },
+                onSettings = { showFolders = false; showSettings = true },
                 onPickSync = { pickSync.launch(null) },
                 onSyncNow = vm::syncNow,
                 onStopSync = vm::stopSync,
@@ -226,6 +237,10 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             // Folder button: 12dp margin + 56dp; compass centered below it.
             m.uiSettings.setCompassMargins(0, topInset + (12 + 56 + 16).dp.roundToPx(), endInset + (12 + 6).dp.roundToPx(), 0)
         }
+    }
+
+    LaunchedEffect(style, lineWidth) {
+        style?.let { ItemsLayer.setLineWidth(it, lineWidth) }
     }
 
     LaunchedEffect(style, selectedPath) {

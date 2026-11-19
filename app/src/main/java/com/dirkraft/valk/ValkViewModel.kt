@@ -38,6 +38,14 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
     /** Import, indexing and sync all touch the library; run one at a time. */
     private val work = Mutex()
 
+    /** Preference: track line width, dp. */
+    val lineWidth = MutableStateFlow(prefs.getFloat(KEY_LINE_WIDTH, DEFAULT_LINE_WIDTH))
+
+    fun setLineWidth(w: Float) {
+        lineWidth.value = w
+        prefs.edit().putFloat(KEY_LINE_WIDTH, w).apply()
+    }
+
     val hidden = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN, emptySet())!!.toSet())
     /** Outbound sync folder, if one is set. */
     val syncTree = MutableStateFlow(prefs.getString(KEY_SYNC, null)?.let(Uri::parse))
@@ -216,6 +224,8 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         private const val TAG = "valk"
         private const val KEY_SYNC = "sync"
         private const val KEY_HIDDEN = "hidden"
+        private const val KEY_LINE_WIDTH = "lineWidth"
+        const val DEFAULT_LINE_WIDTH = 3.5f
         private const val RW = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
