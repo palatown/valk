@@ -88,6 +88,16 @@ fun LayersSheet(
             Chips(ContourStyle.COLORS.map { it.second }, contours.color, { c -> ContourStyle.COLORS.first { it.second == c }.first }) {
                 onContours(contours.copy(color = it))
             }
+            ValueRow("Line width", "%.1f".format(contours.width), contours.width != ContourStyle().width) {
+                onContours(contours.copy(width = ContourStyle().width))
+            }
+            Slider(
+                value = contours.width,
+                // 0.2 to 2.0 in steps of 0.1
+                onValueChange = { onContours(contours.copy(width = (it * 10).roundToInt() / 10f)) },
+                valueRange = 0.2f..2f,
+                steps = 17,
+            )
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Elevation labels", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 Switch(checked = contours.labels, onCheckedChange = { onContours(contours.copy(labels = it)) })

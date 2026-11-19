@@ -67,6 +67,7 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
             labels = getBoolean("contourLabels", d.labels),
             color = getString("contourColor", d.color)!!,
             opacity = getFloat("contourOpacity", d.opacity),
+            width = getFloat("contourWidth", d.width),
         )
     })
 
@@ -74,7 +75,7 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         contours.value = s
         prefs.edit().putBoolean("contours", s.on).putInt("contourInterval", s.intervalFt)
             .putInt("contourIndex", s.indexEvery).putBoolean("contourLabels", s.labels)
-            .putString("contourColor", s.color).putFloat("contourOpacity", s.opacity).apply()
+            .putString("contourColor", s.color).putFloat("contourOpacity", s.opacity).putFloat("contourWidth", s.width).apply()
     }
 
     val hidden = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN, emptySet())!!.toSet())

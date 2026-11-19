@@ -50,10 +50,13 @@ data class ContourStyle(
     val labels: Boolean = true,
     val color: String = COLORS[0].second,
     val opacity: Float = 0.8f,
+    /** Width of the ordinary lines, dp; index lines are drawn [INDEX_WIDTH] times wider. */
+    val width: Float = 0.6f,
 ) {
     companion object {
         val INTERVALS = listOf(10, 20, 40, 50, 80, 100, 200)
         val INDEX_EVERY = listOf(4, 5, 10)
+        const val INDEX_WIDTH = 2.2f
         val COLORS = listOf("Brown" to "#8C5A2B", "Gray" to "#5F5F5F", "Black" to "#111111", "Orange" to "#E0661F")
     }
 }
@@ -90,8 +93,8 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
             source?.invalidateRegion(WORLD)
         }
         val vis = visibility(if (s.on) Property.VISIBLE else Property.NONE)
-        style.getLayerAs<LineLayer>(MINOR)?.setProperties(vis, lineColor(s.color), lineOpacity(s.opacity * 0.85f))
-        style.getLayerAs<LineLayer>(INDEX)?.setProperties(vis, lineColor(s.color), lineOpacity(s.opacity))
+        style.getLayerAs<LineLayer>(MINOR)?.setProperties(vis, lineColor(s.color), lineOpacity(s.opacity * 0.85f), lineWidth(s.width))
+        style.getLayerAs<LineLayer>(INDEX)?.setProperties(vis, lineColor(s.color), lineOpacity(s.opacity), lineWidth(s.width * ContourStyle.INDEX_WIDTH))
         style.getLayerAs<SymbolLayer>(LABELS)?.setProperties(
             visibility(if (s.on && s.labels) Property.VISIBLE else Property.NONE),
             textColor(s.color), textOpacity(s.opacity),
