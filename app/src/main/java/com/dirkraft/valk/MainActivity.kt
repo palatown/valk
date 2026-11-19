@@ -313,10 +313,15 @@ private fun flyTo(map: MapLibreMap, item: Item) {
 @SuppressLint("MissingPermission")
 private fun enableLocation(context: Context, map: MapLibreMap, style: Style) {
     map.locationComponent.apply {
-        activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
+        // Compass mode redraws the whole map on every heading change; animated, that was a full CPU
+        // core while idle. Unanimated and capped, the heading cone still keeps up with a hand.
+        val options = org.maplibre.android.location.LocationComponentOptions.builder(context)
+            .compassAnimationEnabled(false).accuracyAnimationEnabled(false).build()
+        activateLocationComponent(LocationComponentActivationOptions.builder(context, style).locationComponentOptions(options).build())
+        setMaxAnimationFps(10)
         isLocationComponentEnabled = true
         cameraMode = CameraMode.NONE
-        renderMode = RenderMode.COMPASS
+        renderMode = RenderMode.NORMAL
     }
 }
 
