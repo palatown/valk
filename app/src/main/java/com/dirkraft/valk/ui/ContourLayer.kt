@@ -1,0 +1,171 @@
+package com.dirkraft.valk.ui
+
+import android.util.Log
+import com.dirkraft.valk.data.Dem
+import com.dirkraft.valk.data.traceContours
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression.eq
+import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.literal
+import org.maplibre.android.style.expressions.Expression.toString
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.lineColor
+import org.maplibre.android.style.layers.PropertyFactory.lineJoin
+import org.maplibre.android.style.layers.PropertyFactory.lineOpacity
+import org.maplibre.android.style.layers.PropertyFactory.lineWidth
+import org.maplibre.android.style.layers.PropertyFactory.symbolPlacement
+import org.maplibre.android.style.layers.PropertyFactory.textColor
+import org.maplibre.android.style.layers.PropertyFactory.textField
+import org.maplibre.android.style.layers.PropertyFactory.textFont
+import org.maplibre.android.style.layers.PropertyFactory.textHaloColor
+import org.maplibre.android.style.layers.PropertyFactory.textHaloWidth
+import org.maplibre.android.style.layers.PropertyFactory.textOpacity
+import org.maplibre.android.style.layers.PropertyFactory.textSize
+import org.maplibre.android.style.layers.PropertyFactory.visibility
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.CustomGeometrySource
+import org.maplibre.android.style.sources.CustomGeometrySourceOptions
+import org.maplibre.android.style.sources.GeometryTileProvider
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+import kotlin.math.PI
+import kotlin.math.atan
+import kotlin.math.floor
+import kotlin.math.ln
+import kotlin.math.roundToInt
+import kotlin.math.sinh
+import kotlin.math.tan
+
+/** How contour lines are drawn. Interval and index change the lines; the rest only their look. */
+data class ContourStyle(
+    val on: Boolean = true,
+    /** Feet between lines. */
+    val intervalFt: Int = 40,
+    /** Every Nth line is an index line: thicker, labeled. */
+    val indexEvery: Int = 5,
+    val labels: Boolean = true,
+    val color: String = COLORS[0].second,
+    val opacity: Float = 0.8f,
+) {
+    companion object {
+        val INTERVALS = listOf(10, 20, 40, 50, 80, 100, 200)
+        val INDEX_EVERY = listOf(4, 5, 10)
+        val COLORS = listOf("Brown" to "#8C5A2B", "Gray" to "#5F5F5F", "Black" to "#111111", "Orange" to "#E0661F")
+    }
+}
+
+/**
+ * Contour lines traced on the phone from elevation tiles, per map tile, as the map asks for them.
+ * Tracing a tile takes milliseconds, so lines aren't stored; the elevation tiles are (see [Dem]).
+ */
+class ContourLayer(private val dem: Dem) : GeometryTileProvider {
+    @Volatile private var intervalFt = 40
+    @Volatile private var indexEvery = 5
+    private var source: CustomGeometrySource? = null
+
+    fun install(style: Style, below: String?) {
+        val src = CustomGeometrySource(SOURCE, CustomGeometrySourceOptions()
+            .withMinZoom(MIN_ZOOM).withMaxZoom(MAX_ZOOM).withTolerance(0.4f).withClip(false), this) // unclipped: lines overhang half a pixel to meet the next tile
+        style.addSource(src)
+        source = src
+        val minor = LineLayer(MINOR, SOURCE).withProperties(lineWidth(0.6f), lineJoin(Property.LINE_JOIN_ROUND))
+            .withFilter(eq(get("index"), literal(false)))
+        val index = LineLayer(INDEX, SOURCE).withProperties(lineWidth(1.3f), lineJoin(Property.LINE_JOIN_ROUND))
+            .withFilter(eq(get("index"), literal(true)))
+        val labels = SymbolLayer(LABELS, SOURCE).withProperties(
+            symbolPlacement(Property.SYMBOL_PLACEMENT_LINE), textField(toString(get("ele"))),
+            textFont(arrayOf("Noto Sans Regular")), textSize(10f),
+            textHaloColor("#FFFFFF"), textHaloWidth(1.2f),
+        ).withFilter(eq(get("index"), literal(true)))
+        for (l in listOf(minor, index, labels)) if (below != null) style.addLayerBelow(l, below) else style.addLayer(l)
+    }
+
+    fun apply(style: Style, s: ContourStyle) {
+        if (s.intervalFt != intervalFt || s.indexEvery != indexEvery) {
+            intervalFt = s.intervalFt; indexEvery = s.indexEvery
+            source?.invalidateRegion(WORLD)
+        }
+        val vis = visibility(if (s.on) Property.VISIBLE else Property.NONE)
+        style.getLayerAs<LineLayer>(MINOR)?.setProperties(vis, lineColor(s.color), lineOpacity(s.opacity * 0.85f))
+        style.getLayerAs<LineLayer>(INDEX)?.setProperties(vis, lineColor(s.color), lineOpacity(s.opacity))
+        style.getLayerAs<SymbolLayer>(LABELS)?.setProperties(
+            visibility(if (s.on && s.labels) Property.VISIBLE else Property.NONE),
+            textColor(s.color), textOpacity(s.opacity),
+        )
+    }
+
+    /** Called on MapLibre's worker threads, once per tile. */
+    override fun getFeaturesForBounds(bounds: LatLngBounds, zoom: Int): FeatureCollection {
+        val t0 = System.nanoTime()
+        val n = 1 shl zoom
+        val x = floor((bounds.center.longitude + 180) / 360 * n).toInt()
+        val y = floor(mercY(bounds.center.latitude) * n).toInt()
+        val stepFt = intervalFt; val every = indexEvery
+        val grid = grid(zoom, x, y) ?: return EMPTY
+        // Zoomed out, only index lines: the rest would be a solid smear.
+        val onlyEvery = if (zoom < DETAIL_ZOOM) every else 1
+        val lines = traceContours(grid, G, G, (stepFt * FT).toFloat(), onlyEvery)
+        val features = ArrayList<Feature>(lines.size)
+        for (line in lines) {
+            val pts = ArrayList<Point>(line.xy.size / 2)
+            for (j in 0 until line.xy.size / 2) {
+                val fx = (x * S + line.xy[2 * j] + 0.5) / (S * n)
+                val fy = (y * S + line.xy[2 * j + 1] + 0.5) / (S * n)
+                pts.add(Point.fromLngLat(fx * 360 - 180, atan(sinh(PI * (1 - 2 * fy))) * 180 / PI))
+            }
+            val f = Feature.fromGeometry(LineString.fromLngLats(pts))
+            f.addNumberProperty("ele", line.k * stepFt)
+            f.addBooleanProperty("index", Math.floorMod(line.k, every) == 0)
+            features.add(f)
+        }
+        val ms = (System.nanoTime() - t0) / 1e6
+        if (ms > 50) Log.i(TAG, "contours $zoom/$x/$y: ${lines.size} lines in ${ms.roundToInt()} ms")
+        return FeatureCollection.fromFeatures(features)
+    }
+
+    /**
+     * The tile's heights plus one column and row from its right and lower neighbors, so lines
+     * from adjacent tiles meet. Edges without a neighbor repeat the last row/column.
+     */
+    private fun grid(z: Int, x: Int, y: Int): FloatArray? {
+        val c = dem.heights(z, x, y) ?: return null
+        val r = dem.heights(z, x + 1, y)
+        val b = dem.heights(z, x, y + 1)
+        val br = dem.heights(z, x + 1, y + 1)
+        val g = FloatArray(G * G)
+        for (j in 0 until S) {
+            System.arraycopy(c, j * S, g, j * G, S)
+            g[j * G + S] = r?.get(j * S) ?: c[j * S + S - 1]
+        }
+        for (i in 0 until S) g[S * G + i] = b?.get(i) ?: c[(S - 1) * S + i]
+        g[S * G + S] = br?.get(0) ?: r?.get((S - 1) * S) ?: b?.get(S - 1) ?: c[S * S - 1]
+        return g
+    }
+
+    private fun mercY(lat: Double): Double {
+        val r = lat * PI / 180
+        return (1 - ln(tan(r) + 1 / kotlin.math.cos(r)) / PI) / 2
+    }
+
+    companion object {
+        private const val TAG = "valk"
+        private const val SOURCE = "valk-contours"
+        private const val MINOR = "valk-contours-minor"
+        private const val INDEX = "valk-contours-index"
+        private const val LABELS = "valk-contours-labels"
+        private const val S = Dem.SIZE
+        private const val G = S + 1
+        private const val FT = 0.3048
+        /** Contours start here; below, index lines only until [DETAIL_ZOOM]. */
+        private const val MIN_ZOOM = 11
+        private const val DETAIL_ZOOM = 13
+        /** Deepest elevation tiles we trace; MapLibre scales them up past this. */
+        private const val MAX_ZOOM = 14
+        private val EMPTY = FeatureCollection.fromFeatures(emptyList())
+        private val WORLD = LatLngBounds.from(85.0, 180.0, -85.0, -180.0)
+    }
+}

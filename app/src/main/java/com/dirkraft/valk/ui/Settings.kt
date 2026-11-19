@@ -1,12 +1,15 @@
 package com.dirkraft.valk.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -28,6 +31,7 @@ fun LayersSheet(
     baseMap: BaseMap, onBaseMap: (BaseMap) -> Unit,
     relief: Boolean, onRelief: (Boolean) -> Unit,
     reliefStrength: Float, onReliefStrength: (Float) -> Unit,
+    contours: ContourStyle, onContours: (ContourStyle) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
         Text("Map layers", style = MaterialTheme.typography.titleMedium)
@@ -65,6 +69,38 @@ fun LayersSheet(
                 valueRange = 0.05f..1f,
             )
         }
+
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Contour lines", style = MaterialTheme.typography.bodyLarge)
+                Text("Traced on the phone from elevation data, which is kept once viewed",
+                    style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            }
+            Switch(checked = contours.on, onCheckedChange = { onContours(contours.copy(on = it)) })
+        }
+        if (contours.on) {
+            Text("Interval", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            Chips(ContourStyle.INTERVALS, contours.intervalFt, { "$it ft" }) { onContours(contours.copy(intervalFt = it)) }
+            Text("Index line every (${contours.intervalFt * contours.indexEvery} ft)",
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            Chips(ContourStyle.INDEX_EVERY, contours.indexEvery, { "$it lines" }) { onContours(contours.copy(indexEvery = it)) }
+            Text("Color", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            Chips(ContourStyle.COLORS.map { it.second }, contours.color, { c -> ContourStyle.COLORS.first { it.second == c }.first }) {
+                onContours(contours.copy(color = it))
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Elevation labels", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = contours.labels, onCheckedChange = { onContours(contours.copy(labels = it)) })
+            }
+            ValueRow("Opacity", "%.2f".format(contours.opacity), contours.opacity != ContourStyle().opacity) {
+                onContours(contours.copy(opacity = ContourStyle().opacity))
+            }
+            Slider(
+                value = contours.opacity,
+                onValueChange = { onContours(contours.copy(opacity = (it * 20).roundToInt() / 20f)) },
+                valueRange = 0.1f..1f,
+            )
+        }
     }
 }
 
@@ -100,5 +136,12 @@ private fun ValueRow(label: String, value: String, canReset: Boolean, onReset: (
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Text(value, color = Color.Gray)
         if (canReset) TextButton(onClick = onReset) { Text("Reset") }
+    }
+}
+
+@Composable
+private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onPick: (T) -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (o in options) FilterChip(selected = o == selected, onClick = { onPick(o) }, label = { Text(label(o)) })
     }
 }

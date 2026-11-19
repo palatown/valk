@@ -62,6 +62,8 @@ import com.dirkraft.valk.ui.BaseMaps
 import com.dirkraft.valk.ui.ItemsLayer
 import com.dirkraft.valk.ui.SettingsSheet
 import com.dirkraft.valk.ui.LayersSheet
+import com.dirkraft.valk.ui.ContourLayer
+import com.dirkraft.valk.data.Dem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,6 +108,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val baseMap by vm.baseMap.collectAsStateWithLifecycle()
     val relief by vm.relief.collectAsStateWithLifecycle()
     val reliefStrength by vm.reliefStrength.collectAsStateWithLifecycle()
+    val contourStyle by vm.contours.collectAsStateWithLifecycle()
+    val contours = remember { ContourLayer(Dem(File(context.filesDir, "dem"))) }
     val sheetState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
 
@@ -190,6 +194,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 baseMap = baseMap, onBaseMap = vm::setBaseMap,
                 relief = relief, onRelief = vm::setRelief,
                 reliefStrength = reliefStrength, onReliefStrength = vm::setReliefStrength,
+                contours = contourStyle, onContours = vm::setContours,
             )
         }
     }
@@ -221,10 +226,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     LaunchedEffect(mapView) {
         mapView.getMapAsync { m ->
             map = m
-            m.cameraPosition = CameraPosition.Builder()
-                .target(LatLng(47.72, -122.34)) // north Seattle
-                .zoom(10.0)
-                .build()
+            m.cameraPosition = startCamera(context)
             val tapRadius = 16 * context.resources.displayMetrics.density
             m.addOnMapClickListener { ll ->
                 val pt = m.projection.toScreenLocation(ll)
@@ -243,8 +245,13 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         style = null
         m.setStyle(Style.Builder().fromJson(BaseMaps.styleJson(context, baseMap, tiles))) { s ->
             ItemsLayer.install(s)
+            contours.install(s, below = "valk-sel-casing")
             style = s
         }
+    }
+
+    LaunchedEffect(style, contourStyle) {
+        style?.let { contours.apply(it, contourStyle) }
     }
 
     LaunchedEffect(style, relief, reliefStrength) {
@@ -324,4 +331,18 @@ private fun rememberMapViewWithLifecycle(): MapView {
         onDispose { lifecycle.removeObserver(observer) }
     }
     return mapView
+}
+
+/**
+ * North Seattle, or, in debug builds, a spot passed at launch for screenshots:
+ * adb shell am start -n com.dirkraft.valk/.MainActivity --es camera "lat,lon,zoom"
+ */
+private fun startCamera(context: Context): CameraPosition {
+    val debuggable = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+    val arg = (context as? android.app.Activity)?.intent?.getStringExtra("camera")?.takeIf { debuggable }
+    val p = arg?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 3 }
+    return CameraPosition.Builder()
+        .target(if (p != null) LatLng(p[0], p[1]) else LatLng(47.72, -122.34))
+        .zoom(p?.get(2) ?: 10.0)
+        .build()
 }

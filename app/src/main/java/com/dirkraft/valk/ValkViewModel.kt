@@ -14,6 +14,7 @@ import com.dirkraft.valk.data.Library
 import com.dirkraft.valk.data.OutboundSync
 import com.dirkraft.valk.data.ValkDb
 import com.dirkraft.valk.ui.BaseMap
+import com.dirkraft.valk.ui.ContourStyle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -55,6 +56,26 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
     fun setBaseMap(b: BaseMap) { baseMap.value = b; prefs.edit().putString(KEY_BASE_MAP, b.id).apply() }
     fun setRelief(on: Boolean) { relief.value = on; prefs.edit().putBoolean(KEY_RELIEF, on).apply() }
     fun setReliefStrength(s: Float) { reliefStrength.value = s; prefs.edit().putFloat(KEY_RELIEF_STRENGTH, s).apply() }
+
+    /** Preference: contour lines. */
+    val contours = MutableStateFlow(prefs.run {
+        val d = ContourStyle()
+        ContourStyle(
+            on = getBoolean("contours", d.on),
+            intervalFt = getInt("contourInterval", d.intervalFt),
+            indexEvery = getInt("contourIndex", d.indexEvery),
+            labels = getBoolean("contourLabels", d.labels),
+            color = getString("contourColor", d.color)!!,
+            opacity = getFloat("contourOpacity", d.opacity),
+        )
+    })
+
+    fun setContours(s: ContourStyle) {
+        contours.value = s
+        prefs.edit().putBoolean("contours", s.on).putInt("contourInterval", s.intervalFt)
+            .putInt("contourIndex", s.indexEvery).putBoolean("contourLabels", s.labels)
+            .putString("contourColor", s.color).putFloat("contourOpacity", s.opacity).apply()
+    }
 
     val hidden = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN, emptySet())!!.toSet())
     /** Outbound sync folder, if one is set. */
