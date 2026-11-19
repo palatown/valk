@@ -10,3 +10,4 @@ node_modules/
 tools/bin/
 maps/
 data/
+tools/gaia-export/.venv/
