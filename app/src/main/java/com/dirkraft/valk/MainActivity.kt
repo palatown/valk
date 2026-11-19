@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
@@ -58,6 +61,7 @@ import com.dirkraft.valk.ui.BaseMap
 import com.dirkraft.valk.ui.BaseMaps
 import com.dirkraft.valk.ui.ItemsLayer
 import com.dirkraft.valk.ui.SettingsSheet
+import com.dirkraft.valk.ui.LayersSheet
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,6 +101,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     var style by remember { mutableStateOf<Style?>(null) }
     var showFolders by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
+    var showLayers by remember { mutableStateOf(false) }
     val lineWidth by vm.lineWidth.collectAsStateWithLifecycle()
     val baseMap by vm.baseMap.collectAsStateWithLifecycle()
     val relief by vm.relief.collectAsStateWithLifecycle()
@@ -163,17 +168,25 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             }
         }
 
-        FloatingActionButton(
-            onClick = { showFolders = true },
-            modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
-        ) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
+        Column(
+            Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FloatingActionButton(onClick = { showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
+            FloatingActionButton(onClick = { showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
+        }
     }
 
     if (showSettings) {
         // No scrim: the map behind shows changes live.
         ModalBottomSheet(onDismissRequest = { showSettings = false }, scrimColor = Color.Transparent) {
-            SettingsSheet(
-                lineWidth = lineWidth, onLineWidth = vm::setLineWidth,
+            SettingsSheet(lineWidth = lineWidth, onLineWidth = vm::setLineWidth)
+        }
+    }
+
+    if (showLayers) {
+        ModalBottomSheet(onDismissRequest = { showLayers = false }, scrimColor = Color.Transparent) {
+            LayersSheet(
                 baseMap = baseMap, onBaseMap = vm::setBaseMap,
                 relief = relief, onRelief = vm::setRelief,
                 reliefStrength = reliefStrength, onReliefStrength = vm::setReliefStrength,
@@ -244,7 +257,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         ItemsLayer.show(s, features)
     }
 
-    // Compass (shown when rotated): under the folder button, not in the status bar corner.
+    // Compass (shown when rotated): under the map buttons, not in the status bar corner.
     val density = LocalDensity.current
     val topInset = WindowInsets.safeDrawing.getTop(density)
     val endInset = WindowInsets.safeDrawing.getRight(density, LocalLayoutDirection.current)
@@ -252,8 +265,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         val m = map ?: return@LaunchedEffect
         with(density) {
             m.uiSettings.compassGravity = Gravity.TOP or Gravity.END
-            // Folder button: 12dp margin + 56dp; compass centered below it.
-            m.uiSettings.setCompassMargins(0, topInset + (12 + 56 + 16).dp.roundToPx(), endInset + (12 + 6).dp.roundToPx(), 0)
+            // Two 56dp buttons with a 12dp margin and gap; compass centered below them.
+            m.uiSettings.setCompassMargins(0, topInset + (12 + 56 + 12 + 56 + 16).dp.roundToPx(), endInset + (12 + 6).dp.roundToPx(), 0)
         }
     }
 

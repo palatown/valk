@@ -22,16 +22,15 @@ import androidx.compose.ui.unit.dp
 import com.dirkraft.valk.ValkViewModel
 import kotlin.math.roundToInt
 
-/** User preferences. Changes apply to the map immediately. */
+/** Base map and overlays, opened from its own map button. Changes apply immediately. */
 @Composable
-fun SettingsSheet(
-    lineWidth: Float, onLineWidth: (Float) -> Unit,
+fun LayersSheet(
     baseMap: BaseMap, onBaseMap: (BaseMap) -> Unit,
     relief: Boolean, onRelief: (Boolean) -> Unit,
     reliefStrength: Float, onReliefStrength: (Float) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        Text("Settings", style = MaterialTheme.typography.titleMedium)
+        Text("Map layers", style = MaterialTheme.typography.titleMedium)
 
         Section("Base map")
         for (b in BaseMap.entries) {
@@ -47,7 +46,8 @@ fun SettingsSheet(
             }
         }
 
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Section("Overlays")
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Shaded relief", style = MaterialTheme.typography.bodyLarge)
                 Text("Hillshade from elevation data, over any base map. Needs signal",
@@ -65,6 +65,14 @@ fun SettingsSheet(
                 valueRange = 0.05f..1f,
             )
         }
+    }
+}
+
+/** User preferences. Changes apply to the map immediately. */
+@Composable
+fun SettingsSheet(lineWidth: Float, onLineWidth: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+        Text("Settings", style = MaterialTheme.typography.titleMedium)
 
         Section("Tracks")
         ValueRow("Line width", "%.1f".format(lineWidth), lineWidth != ValkViewModel.DEFAULT_LINE_WIDTH) {
