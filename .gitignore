@@ -8,6 +8,6 @@ captures/
 node_modules/
 *.pmtiles
 tools/bin/
-maps/
-data/
+/maps/
+/data/
 tools/gaia-export/.venv/

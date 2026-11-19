@@ -1,0 +1,152 @@
+package com.dirkraft.valk.data
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
+import android.util.Log
+
+/** A file in a picked folder (Storage Access Framework), path relative to the folder. */
+private data class TreeFile(val docId: String, val path: String)
+
+private fun Context.listTree(tree: Uri, onDir: () -> Unit = {}): List<TreeFile> {
+    val out = ArrayList<TreeFile>()
+    fun walk(docId: String, folder: String) {
+        val subdirs = ArrayList<Pair<String, String>>()
+        contentResolver.query(
+            DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId),
+            arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE),
+            null, null, null,
+        )?.use { c ->
+            while (c.moveToNext()) {
+                val name = c.getString(1) ?: continue
+                val path = if (folder.isEmpty()) name else "$folder/$name"
+                if (c.getString(2) == Document.MIME_TYPE_DIR) subdirs.add(c.getString(0) to path)
+                else if (name.endsWith(".gpx", ignoreCase = true)) out.add(TreeFile(c.getString(0), path))
+            }
+        }
+        onDir()
+        for ((id, path) in subdirs) walk(id, path)
+    }
+    walk(DocumentsContract.getTreeDocumentId(tree), "")
+    return out
+}
+
+/**
+ * One-time copy of every GPX file under a picked folder into the [Library], keeping
+ * the folder structure. A file at the same path is replaced. No link to the source
+ * folder is kept afterwards.
+ */
+class Importer(private val context: Context, private val library: Library) {
+    data class Result(val copied: Int, val failed: Int)
+
+    fun import(tree: Uri, onProgress: (String) -> Unit): Result {
+        onProgress("Finding files…")
+        val files = context.listTree(tree)
+        var copied = 0
+        var failed = 0
+        for ((i, f) in files.withIndex()) {
+            try {
+                val dest = library.file(f.path)
+                dest.parentFile!!.mkdirs()
+                val tmp = java.io.File(dest.parentFile, dest.name + ".part")
+                context.contentResolver.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, f.docId))!!.use { inp ->
+                    tmp.outputStream().use { inp.copyTo(it) }
+                }
+                if (!tmp.renameTo(dest)) { dest.delete(); check(tmp.renameTo(dest)) }
+                copied++
+            } catch (e: Exception) {
+                failed++
+                Log.w(TAG, "import failed: ${f.path}", e)
+            }
+            if (i % 10 == 0) onProgress("Importing ${i + 1} of ${files.size}…")
+        }
+        return Result(copied, failed)
+    }
+
+    companion object { private const val TAG = "valk.Import" }
+}
+
+/**
+ * Outbound-only mirror of the [Library] into a picked folder (e.g. in Google Drive):
+ * writes files that are new or changed since they were last written there. Nothing in
+ * that folder is ever read back into valk.
+ */
+class OutboundSync(private val context: Context, private val library: Library, private val db: ValkDb) {
+    data class Result(val written: Int, val failed: Int, val upToDate: Int)
+
+    suspend fun push(tree: Uri, onProgress: (String) -> Unit): Result {
+        val done = db.synced().all().associateBy { it.path }
+        val todo = library.files().filter { f ->
+            done[f.path].let { it == null || it.lastModified != f.file.lastModified() || it.size != f.file.length() }
+        }
+        val upToDate = library.files().size - todo.size
+        if (todo.isEmpty()) return Result(0, 0, upToDate)
+
+        val dirs = DirCache(tree)
+        var written = 0
+        var failed = 0
+        for ((i, f) in todo.withIndex()) {
+            try {
+                val modified = f.file.lastModified()
+                val size = f.file.length()
+                val dirId = dirs.dir(f.folder)
+                val name = f.file.name
+                val existing = dirs.child(dirId, name)
+                val uri = if (existing != null) DocumentsContract.buildDocumentUriUsingTree(tree, existing)
+                else DocumentsContract.createDocument(
+                    context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, dirId),
+                    "application/octet-stream", name,
+                )!!.also { dirs.remember(dirId, name, DocumentsContract.getDocumentId(it)) }
+                context.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
+                    f.file.inputStream().use { it.copyTo(out) }
+                }
+                db.synced().upsert(Synced(f.path, modified, size))
+                written++
+            } catch (e: Exception) {
+                failed++
+                Log.w(TAG, "sync failed: ${f.path}", e)
+            }
+            onProgress("Syncing ${i + 1} of ${todo.size}…")
+        }
+        return Result(written, failed, upToDate)
+    }
+
+    /** Folder ids in the target tree, created on demand, with their children's names. */
+    private inner class DirCache(private val tree: Uri) {
+        private val rootId = DocumentsContract.getTreeDocumentId(tree)
+        private val dirIds = HashMap<String, String>().apply { put("", rootId) }
+        private val children = HashMap<String, MutableMap<String, Pair<String, Boolean>>>()
+
+        private fun list(dirId: String) = children.getOrPut(dirId) {
+            val m = HashMap<String, Pair<String, Boolean>>()
+            context.contentResolver.query(
+                DocumentsContract.buildChildDocumentsUriUsingTree(tree, dirId),
+                arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE),
+                null, null, null,
+            )?.use { c ->
+                while (c.moveToNext()) {
+                    val name = c.getString(1) ?: continue
+                    m[name] = c.getString(0) to (c.getString(2) == Document.MIME_TYPE_DIR)
+                }
+            }
+            m
+        }
+
+        fun child(dirId: String, name: String): String? = list(dirId)[name]?.takeIf { !it.second }?.first
+
+        fun remember(dirId: String, name: String, id: String) { list(dirId)[name] = id to false }
+
+        fun dir(folder: String): String = dirIds.getOrPut(folder) {
+            val parentId = dir(folder.substringBeforeLast('/', ""))
+            val name = folder.substringAfterLast('/')
+            list(parentId)[name]?.takeIf { it.second }?.first
+                ?: DocumentsContract.createDocument(
+                    context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, parentId),
+                    Document.MIME_TYPE_DIR, name,
+                )!!.let { DocumentsContract.getDocumentId(it) }.also { list(parentId)[name] = it to true }
+        }
+    }
+
+    companion object { private const val TAG = "valk.Sync" }
+}
