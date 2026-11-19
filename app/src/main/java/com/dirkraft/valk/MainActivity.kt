@@ -2,6 +2,7 @@ package com.dirkraft.valk
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -13,14 +14,22 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,9 +41,19 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dirkraft.valk.data.Item
+import com.dirkraft.valk.ui.FolderSheet
+import com.dirkraft.valk.ui.ItemsLayer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
@@ -54,15 +73,26 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Where the region map lives. Push it with: adb push washington.pmtiles <this path>. */
-fun regionFile(context: android.content.Context): File =
+fun regionFile(context: Context): File =
     File(context.getExternalFilesDir(null), "maps/washington.pmtiles")
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MapScreen() {
+fun MapScreen(vm: ValkViewModel = viewModel()) {
     val context = LocalContext.current
     val tiles = remember { regionFile(context) }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
+    var showFolders by remember { mutableStateOf(false) }
+    val sheetState = rememberModalBottomSheetState()
+    val scope = rememberCoroutineScope()
+
+    val visible by vm.visible.collectAsStateWithLifecycle()
+    val folders by vm.folders.collectAsStateWithLifecycle()
+    val hidden by vm.hidden.collectAsStateWithLifecycle()
+    val syncStatus by vm.syncStatus.collectAsStateWithLifecycle()
+    val treeUri by vm.treeUri.collectAsStateWithLifecycle()
+
     var hasLocation by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
@@ -72,6 +102,9 @@ fun MapScreen() {
     val askLocation = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted -> hasLocation = granted.values.any { it } }
+    val pickTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.pickTree(uri)
+    }
 
     LaunchedEffect(Unit) {
         if (!hasLocation) {
@@ -96,6 +129,30 @@ fun MapScreen() {
                     .padding(16.dp),
             )
         }
+
+        FloatingActionButton(
+            onClick = { showFolders = true },
+            modifier = Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
+        ) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
+    }
+
+    if (showFolders) {
+        ModalBottomSheet(onDismissRequest = { showFolders = false }, sheetState = sheetState) {
+            FolderSheet(
+                treeName = treeUri?.let { vm.treeName() },
+                folders = folders,
+                hidden = hidden,
+                syncStatus = syncStatus,
+                onPickTree = { pickTree.launch(null) },
+                onSync = vm::sync,
+                onToggle = vm::setFolderVisible,
+                onItem = { item ->
+                    if (!vm.isFolderVisible(item.folder)) vm.setFolderVisible(item.folder, true)
+                    map?.let { flyTo(it, item) }
+                    scope.launch { sheetState.hide() }.invokeOnCompletion { showFolders = false }
+                },
+            )
+        }
     }
 
     LaunchedEffect(mapView) {
@@ -107,8 +164,17 @@ fun MapScreen() {
                 .build()
             val json = context.assets.open("style.json").bufferedReader().use { it.readText() }
                 .replace("{PMTILES_URL}", "pmtiles://file://${tiles.absolutePath}")
-            m.setStyle(Style.Builder().fromJson(json)) { style = it }
+            m.setStyle(Style.Builder().fromJson(json)) { s ->
+                ItemsLayer.install(s)
+                style = s
+            }
         }
+    }
+
+    LaunchedEffect(style, visible) {
+        val s = style ?: return@LaunchedEffect
+        val features = withContext(Dispatchers.Default) { ItemsLayer.features(visible) }
+        ItemsLayer.show(s, features)
     }
 
     LaunchedEffect(style, hasLocation) {
@@ -118,8 +184,17 @@ fun MapScreen() {
     }
 }
 
+private fun flyTo(map: MapLibreMap, item: Item) {
+    val update = if (item.maxLat - item.minLat < 1e-4 && item.maxLon - item.minLon < 1e-4) {
+        CameraUpdateFactory.newLatLngZoom(LatLng((item.minLat + item.maxLat) / 2, (item.minLon + item.maxLon) / 2), 15.0)
+    } else {
+        CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(item.maxLat, item.maxLon, item.minLat, item.minLon), 120)
+    }
+    map.easeCamera(update, 800)
+}
+
 @SuppressLint("MissingPermission")
-private fun enableLocation(context: android.content.Context, map: MapLibreMap, style: Style) {
+private fun enableLocation(context: Context, map: MapLibreMap, style: Style) {
     map.locationComponent.apply {
         activateLocationComponent(LocationComponentActivationOptions.builder(context, style).build())
         isLocationComponentEnabled = true
