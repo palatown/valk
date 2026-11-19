@@ -2,6 +2,7 @@ package com.dirkraft.valk.ui
 
 import android.util.Log
 import com.dirkraft.valk.data.Dem
+import com.dirkraft.valk.data.smoothGrid
 import com.dirkraft.valk.data.traceContours
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.Style
@@ -52,11 +53,14 @@ data class ContourStyle(
     val opacity: Float = 0.8f,
     /** Width of the ordinary lines, dp; index lines are drawn [INDEX_WIDTH] times wider. */
     val width: Float = 0.6f,
+    /** Blur passes over the elevation data before tracing: 0 = raw, more = rounder lines. */
+    val smoothing: Int = 1,
 ) {
     companion object {
         val INTERVALS = listOf(10, 20, 40, 50, 80, 100, 200)
         val INDEX_EVERY = listOf(4, 5, 10)
         const val INDEX_WIDTH = 2.2f
+        val SMOOTHING = listOf(0 to "Off", 1 to "Light", 2 to "Strong")
         val COLORS = listOf("Brown" to "#8C5A2B", "Gray" to "#5F5F5F", "Black" to "#111111", "Orange" to "#E0661F")
     }
 }
@@ -68,6 +72,7 @@ data class ContourStyle(
 class ContourLayer(private val dem: Dem) : GeometryTileProvider {
     @Volatile private var intervalFt = 40
     @Volatile private var indexEvery = 5
+    @Volatile private var smoothing = 1
     private var source: CustomGeometrySource? = null
 
     fun install(style: Style, below: String?) {
@@ -88,8 +93,8 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
     }
 
     fun apply(style: Style, s: ContourStyle) {
-        if (s.intervalFt != intervalFt || s.indexEvery != indexEvery) {
-            intervalFt = s.intervalFt; indexEvery = s.indexEvery
+        if (s.intervalFt != intervalFt || s.indexEvery != indexEvery || s.smoothing != smoothing) {
+            intervalFt = s.intervalFt; indexEvery = s.indexEvery; smoothing = s.smoothing
             source?.invalidateRegion(WORLD)
         }
         val vis = visibility(if (s.on) Property.VISIBLE else Property.NONE)
@@ -107,11 +112,13 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
         val n = 1 shl zoom
         val x = floor((bounds.center.longitude + 180) / 360 * n).toInt()
         val y = floor(mercY(bounds.center.latitude) * n).toInt()
-        val stepFt = intervalFt; val every = indexEvery
-        val grid = grid(zoom, x, y) ?: return EMPTY
+        val stepFt = intervalFt; val every = indexEvery; val passes = smoothing
+        val grid = grid(zoom, x, y, passes) ?: return EMPTY
+        val t1 = System.nanoTime()
         // Zoomed out, only index lines: the rest would be a solid smear.
         val onlyEvery = if (zoom < DETAIL_ZOOM) every else 1
-        val lines = traceContours(grid, G, G, (stepFt * FT).toFloat(), onlyEvery)
+        val lines = traceContours(grid, G, G, (stepFt * FT).toFloat(), onlyEvery, tolerance = 0.5f)
+        val t2 = System.nanoTime()
         val features = ArrayList<Feature>(lines.size)
         for (line in lines) {
             val pts = ArrayList<Point>(line.xy.size / 2)
@@ -126,27 +133,40 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
             features.add(f)
         }
         val ms = (System.nanoTime() - t0) / 1e6
-        if (ms > 50) Log.i(TAG, "contours $zoom/$x/$y: ${lines.size} lines in ${ms.roundToInt()} ms")
+        if (ms > 50) Log.i(TAG, "contours $zoom/$x/$y: ${lines.size} lines, ${features.sumOf { (it.geometry() as LineString).coordinates().size }} pts in ${ms.roundToInt()} ms (grid ${(t1 - t0) / 1_000_000}, trace ${(t2 - t1) / 1_000_000})")
         return FeatureCollection.fromFeatures(features)
     }
 
     /**
      * The tile's heights plus one column and row from its right and lower neighbors, so lines
-     * from adjacent tiles meet. Edges without a neighbor repeat the last row/column.
+     * from adjacent tiles meet; smoothed with a border taken from all around, so neighbors
+     * blur the shared edge identically. Missing neighbors repeat the tile's own edge.
      */
-    private fun grid(z: Int, x: Int, y: Int): FloatArray? {
-        val c = dem.heights(z, x, y) ?: return null
-        val r = dem.heights(z, x + 1, y)
-        val b = dem.heights(z, x, y + 1)
-        val br = dem.heights(z, x + 1, y + 1)
-        val g = FloatArray(G * G)
-        for (j in 0 until S) {
-            System.arraycopy(c, j * S, g, j * G, S)
-            g[j * G + S] = r?.get(j * S) ?: c[j * S + S - 1]
+    private fun grid(z: Int, x: Int, y: Int, passes: Int): FloatArray? {
+        val tiles = arrayOfNulls<FloatArray>(9)
+        val loaded = BooleanArray(9)
+        tiles[4] = dem.heights(z, x, y) ?: return null; loaded[4] = true
+        val p = passes // border width: each blur pass eats one cell
+        val pw = G + 2 * p
+        val g = FloatArray(pw * pw)
+        for (py in 0 until pw) {
+            val ty = py - p
+            val dy = Math.floorDiv(ty, S)
+            for (px in 0 until pw) {
+                val tx = px - p
+                val dx = Math.floorDiv(tx, S)
+                val t = (dy + 1) * 3 + (dx + 1)
+                if (!loaded[t]) { tiles[t] = dem.heights(z, x + dx, y + dy); loaded[t] = true }
+                val tile = tiles[t]
+                g[py * pw + px] = if (tile != null) tile[Math.floorMod(ty, S) * S + Math.floorMod(tx, S)]
+                    else tiles[4]!![ty.coerceIn(0, S - 1) * S + tx.coerceIn(0, S - 1)]
+            }
         }
-        for (i in 0 until S) g[S * G + i] = b?.get(i) ?: c[(S - 1) * S + i]
-        g[S * G + S] = br?.get(0) ?: r?.get((S - 1) * S) ?: b?.get(S - 1) ?: c[S * S - 1]
-        return g
+        if (p == 0) return g
+        smoothGrid(g, pw, pw, passes)
+        val out = FloatArray(G * G)
+        for (j in 0 until G) System.arraycopy(g, (j + p) * pw + p, out, j * G, G)
+        return out
     }
 
     private fun mercY(lat: Double): Double {

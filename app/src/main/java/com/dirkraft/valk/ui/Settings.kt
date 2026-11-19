@@ -84,6 +84,10 @@ fun LayersSheet(
             Text("Index line every (${contours.intervalFt * contours.indexEvery} ft)",
                 style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             Chips(ContourStyle.INDEX_EVERY, contours.indexEvery, { "$it lines" }) { onContours(contours.copy(indexEvery = it)) }
+            Text("Smoothing", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            Chips(ContourStyle.SMOOTHING.map { it.first }, contours.smoothing, { s -> ContourStyle.SMOOTHING.first { it.first == s }.second }) {
+                onContours(contours.copy(smoothing = it))
+            }
             Text("Color", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             Chips(ContourStyle.COLORS.map { it.second }, contours.color, { c -> ContourStyle.COLORS.first { it.second == c }.first }) {
                 onContours(contours.copy(color = it))

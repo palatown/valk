@@ -235,6 +235,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         mapView.getMapAsync { m ->
             map = m
             m.cameraPosition = startCamera(context)
+            m.addOnCameraIdleListener { saveCamera(context, m.cameraPosition) }
             val tapRadius = 16 * context.resources.displayMetrics.density
             m.addOnMapClickListener { ll ->
                 val pt = m.projection.toScreenLocation(ll)
@@ -342,15 +343,30 @@ private fun rememberMapViewWithLifecycle(): MapView {
 }
 
 /**
- * North Seattle, or, in debug builds, a spot passed at launch for screenshots:
+ * Where the map was last left (saved whenever it stops moving), else north Seattle.
+ * Debug builds also take a spot at launch, for screenshots:
  * adb shell am start -n com.dirkraft.valk/.MainActivity --es camera "lat,lon,zoom"
  */
 private fun startCamera(context: Context): CameraPosition {
     val debuggable = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     val arg = (context as? android.app.Activity)?.intent?.getStringExtra("camera")?.takeIf { debuggable }
     val p = arg?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 3 }
+    if (p != null) return CameraPosition.Builder().target(LatLng(p[0], p[1])).zoom(p[2]).build()
+    val prefs = context.getSharedPreferences(CAMERA_PREFS, 0)
     return CameraPosition.Builder()
-        .target(if (p != null) LatLng(p[0], p[1]) else LatLng(47.72, -122.34))
-        .zoom(p?.get(2) ?: 10.0)
+        .target(LatLng(prefs.getFloat("lat", 47.72f).toDouble(), prefs.getFloat("lon", -122.34f).toDouble()))
+        .zoom(prefs.getFloat("zoom", 10f).toDouble())
+        .bearing(prefs.getFloat("bearing", 0f).toDouble())
+        .tilt(prefs.getFloat("tilt", 0f).toDouble())
         .build()
 }
+
+private fun saveCamera(context: Context, c: CameraPosition) {
+    val t = c.target ?: return
+    context.getSharedPreferences(CAMERA_PREFS, 0).edit()
+        .putFloat("lat", t.latitude.toFloat()).putFloat("lon", t.longitude.toFloat())
+        .putFloat("zoom", c.zoom.toFloat()).putFloat("bearing", c.bearing.toFloat()).putFloat("tilt", c.tilt.toFloat())
+        .apply()
+}
+
+private const val CAMERA_PREFS = "camera"
