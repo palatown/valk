@@ -7,8 +7,11 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.dirkraft.valk.data.Importer
 import com.dirkraft.valk.data.Indexer
 import com.dirkraft.valk.data.Item
+import com.dirkraft.valk.data.Library
+import com.dirkraft.valk.data.OutboundSync
 import com.dirkraft.valk.data.ValkDb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,7 +23,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** One folder in the tree, with how many items sit anywhere beneath it. */
 data class FolderNode(val path: String, val name: String, val depth: Int, val total: Int, val direct: List<Item>)
@@ -29,10 +33,18 @@ data class FolderNode(val path: String, val name: String, val depth: Int, val to
 class ValkViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = app.getSharedPreferences("valk", 0)
     private val db = ValkDb.get(app)
+    private val library = Library(app)
+    private val indexer = Indexer(library, db)
+    /** Import, indexing and sync all touch the library; run one at a time. */
+    private val work = Mutex()
 
-    val treeUri = MutableStateFlow(prefs.getString(KEY_TREE, null)?.let(Uri::parse))
     val hidden = MutableStateFlow(prefs.getStringSet(KEY_HIDDEN, emptySet())!!.toSet())
-    val syncStatus = MutableStateFlow<String?>(null)
+    /** Outbound sync folder, if one is set. */
+    val syncTree = MutableStateFlow(prefs.getString(KEY_SYNC, null)?.let(Uri::parse))
+    /** What's running now (import, indexing, sync), for the UI; null when idle. */
+    val status = MutableStateFlow<String?>(null)
+    /** Outcome of the last import or sync, for the UI. */
+    val lastResult = MutableStateFlow<String?>(null)
 
     // Debounced: while indexing, the table changes every batch.
     val items: StateFlow<List<Item>> = db.items().all().debounce(500)
@@ -48,44 +60,83 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
-        if (treeUri.value != null) sync()
+        // Earlier builds read straight from a picked folder; that link is gone now.
+        prefs.getString("tree", null)?.let { old ->
+            runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(old), RW) }
+            prefs.edit().remove("tree").apply()
+        }
+        run("Reading library…") { reindex(); pushIfSet() }
     }
 
-    fun treeName(): String? = treeUri.value?.let { uri ->
-        DocumentsContract.getTreeDocumentId(uri).substringAfterLast('/').substringAfterLast(':').ifEmpty { "folder" }
+    fun syncTreeName(): String? = syncTree.value?.let(::folderName)
+
+    /** One-time copy of the GPX tree under [uri] into the library. */
+    fun import(uri: Uri) = run("Importing…") {
+        val t0 = System.currentTimeMillis()
+        val r = Importer(getApplication(), library).import(uri) { status.value = it }
+        reindex()
+        Log.i(TAG, "import: $r in ${System.currentTimeMillis() - t0} ms")
+        lastResult.value = "Imported ${r.copied} files from ${folderName(uri)}" +
+            if (r.failed > 0) " (${r.failed} failed)" else ""
+        pushIfSet()
     }
 
-    fun pickTree(uri: Uri) {
+    fun setSyncTree(uri: Uri) {
         val resolver = getApplication<Application>().contentResolver
-        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        treeUri.value?.takeIf { it != uri }?.let { old ->
-            runCatching { resolver.releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-        }
-        prefs.edit().putString(KEY_TREE, uri.toString()).remove(KEY_HIDDEN).apply()
-        treeUri.value = uri
-        hidden.value = emptySet()
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { db.items().clear() }
-            sync()
+        resolver.takePersistableUriPermission(uri, RW)
+        syncTree.value?.takeIf { it != uri }?.let { old -> runCatching { resolver.releasePersistableUriPermission(old, RW) } }
+        prefs.edit().putString(KEY_SYNC, uri.toString()).apply()
+        syncTree.value = uri
+        run("Syncing…") {
+            db.synced().clear() // new folder: write everything
+            pushIfSet()
         }
     }
 
-    fun sync() {
-        val tree = treeUri.value ?: return
-        if (syncStatus.value != null) return
-        syncStatus.value = "Reading folder…"
+    fun stopSync() {
+        val uri = syncTree.value ?: return
+        runCatching { getApplication<Application>().contentResolver.releasePersistableUriPermission(uri, RW) }
+        prefs.edit().remove(KEY_SYNC).apply()
+        syncTree.value = null
+        lastResult.value = null
+    }
+
+    fun syncNow() = run("Syncing…") { pushIfSet() }
+
+    private suspend fun reindex() {
+        val t0 = System.currentTimeMillis()
+        val p = indexer.sync { p -> status.value = "Reading ${p.parsed + p.failed} of ${p.scanned} files…" }
+        Log.i(TAG, "index: $p in ${System.currentTimeMillis() - t0} ms")
+    }
+
+    private suspend fun pushIfSet() {
+        val tree = syncTree.value ?: return
+        status.value = "Checking sync folder…"
+        val t0 = System.currentTimeMillis()
+        try {
+            val r = OutboundSync(getApplication(), library, db).push(tree) { status.value = it }
+            Log.i(TAG, "sync: $r in ${System.currentTimeMillis() - t0} ms")
+            if (r.written + r.failed > 0) {
+                lastResult.value = "Synced ${r.written} files to ${syncTreeName()}" + if (r.failed > 0) " (${r.failed} failed)" else ""
+            }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "sync folder access lost", e)
+            lastResult.value = "Lost access to the sync folder; choose it again."
+        }
+    }
+
+    private fun run(label: String, block: suspend () -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
-            val t0 = System.currentTimeMillis()
-            try {
-                val p = Indexer(getApplication(), db).sync(tree) { p ->
-                    syncStatus.value = if (p.parsed + p.failed == 0) "Found ${p.scanned} files…"
-                    else "Reading ${p.parsed + p.failed} of changed files (${p.scanned} total)…"
+            work.withLock {
+                status.value = label
+                try {
+                    block()
+                } catch (e: Exception) {
+                    Log.e(TAG, "$label failed", e)
+                    lastResult.value = "$label failed: ${e.message}"
+                } finally {
+                    status.value = null
                 }
-                Log.i(TAG, "sync: $p in ${System.currentTimeMillis() - t0} ms")
-            } catch (e: Exception) {
-                Log.e(TAG, "sync failed", e)
-            } finally {
-                syncStatus.value = null
             }
         }
     }
@@ -104,9 +155,12 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
     private fun isHidden(folder: String, h: Set<String>) =
         h.any { it == "" || folder == it || folder.startsWith("$it/") }
 
+    private fun folderName(uri: Uri) =
+        DocumentsContract.getTreeDocumentId(uri).substringAfterLast('/').substringAfterLast(':').ifEmpty { "folder" }
+
     private fun buildTree(all: List<Item>): List<FolderNode> {
         val direct = all.groupBy { it.folder }
-        val paths = sortedSetOf<String>()
+        val paths = HashSet<String>()
         for (f in direct.keys) {
             var p = f
             while (true) {
@@ -115,18 +169,30 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
                 p = p.substringBeforeLast('/', "")
             }
         }
-        val totals = paths.associateWith { p -> all.count { it.folder == p || p.isEmpty() || it.folder.startsWith("$p/") } }
-        // Sort so children follow parents; "Unfiled" first among top-level folders, like Gaia's inbox.
-        val ordered = paths.sortedWith(compareBy<String>({ it.split('/').firstOrNull() != "Unfiled" }, { it.lowercase() }))
+        val totals = paths.associateWith { p -> all.count { p.isEmpty() || it.folder == p || it.folder.startsWith("$p/") } }
+        // Depth-first: compare segment by segment, so children always follow their parent.
+        // "Unfiled" leads the top level, like Gaia's inbox.
+        val key = { p: String ->
+            if (p.isEmpty()) emptyList() else p.split('/').mapIndexed { i, s -> (if (i == 0 && s == "Unfiled") "0" else "1") + s.lowercase() }
+        }
+        val ordered = paths.sortedWith { a, b ->
+            val ka = key(a); val kb = key(b)
+            for (i in 0 until minOf(ka.size, kb.size)) {
+                val c = ka[i].compareTo(kb[i])
+                if (c != 0) return@sortedWith c
+            }
+            ka.size - kb.size
+        }
         return ordered.map { p ->
-            FolderNode(p, p.substringAfterLast('/').ifEmpty { treeName() ?: "valk" },
+            FolderNode(p, p.substringAfterLast('/').ifEmpty { "valk" },
                 if (p.isEmpty()) 0 else p.count { it == '/' } + 1, totals[p] ?: 0, direct[p].orEmpty())
         }
     }
 
     companion object {
         private const val TAG = "valk"
-        private const val KEY_TREE = "tree"
+        private const val KEY_SYNC = "sync"
         private const val KEY_HIDDEN = "hidden"
+        private const val RW = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }

@@ -90,8 +90,9 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val visible by vm.visible.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
     val hidden by vm.hidden.collectAsStateWithLifecycle()
-    val syncStatus by vm.syncStatus.collectAsStateWithLifecycle()
-    val treeUri by vm.treeUri.collectAsStateWithLifecycle()
+    val status by vm.status.collectAsStateWithLifecycle()
+    val lastResult by vm.lastResult.collectAsStateWithLifecycle()
+    val syncTree by vm.syncTree.collectAsStateWithLifecycle()
 
     var hasLocation by remember {
         mutableStateOf(
@@ -102,8 +103,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val askLocation = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { granted -> hasLocation = granted.values.any { it } }
-    val pickTree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) vm.pickTree(uri)
+    val pickImport = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.import(uri)
+    }
+    val pickSync = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.setSyncTree(uri)
     }
 
     LaunchedEffect(Unit) {
@@ -139,12 +143,15 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     if (showFolders) {
         ModalBottomSheet(onDismissRequest = { showFolders = false }, sheetState = sheetState) {
             FolderSheet(
-                treeName = treeUri?.let { vm.treeName() },
                 folders = folders,
                 hidden = hidden,
-                syncStatus = syncStatus,
-                onPickTree = { pickTree.launch(null) },
-                onSync = vm::sync,
+                status = status,
+                lastResult = lastResult,
+                syncFolder = syncTree?.let { vm.syncTreeName() },
+                onImport = { pickImport.launch(null) },
+                onPickSync = { pickSync.launch(null) },
+                onSyncNow = vm::syncNow,
+                onStopSync = vm::stopSync,
                 onToggle = vm::setFolderVisible,
                 onItem = { item ->
                     if (!vm.isFolderVisible(item.folder)) vm.setFolderVisible(item.folder, true)

@@ -41,12 +41,15 @@ import com.dirkraft.valk.data.Item
 /** Folder browser: show/hide folders, open them, tap an item to fly to it. */
 @Composable
 fun FolderSheet(
-    treeName: String?,
     folders: List<FolderNode>,
     hidden: Set<String>,
-    syncStatus: String?,
-    onPickTree: () -> Unit,
-    onSync: () -> Unit,
+    status: String?,
+    lastResult: String?,
+    syncFolder: String?,
+    onImport: () -> Unit,
+    onPickSync: () -> Unit,
+    onSyncNow: () -> Unit,
+    onStopSync: () -> Unit,
     onToggle: (path: String, visible: Boolean) -> Unit,
     onItem: (Item) -> Unit,
 ) {
@@ -54,18 +57,32 @@ fun FolderSheet(
     val isHidden = { p: String -> hidden.any { it == "" || p == it || p.startsWith("$it/") } }
 
     Column(Modifier.fillMaxWidth()) {
+        val busy = status != null
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(treeName ?: "No folder chosen", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            if (treeName != null) TextButton(onClick = onSync, enabled = syncStatus == null) { Text("Refresh") }
-            TextButton(onClick = onPickTree) { Text(if (treeName == null) "Choose folder" else "Change") }
+            Text("Library", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onImport, enabled = !busy) { Text("Import…") }
         }
-        if (syncStatus != null) {
-            Text(syncStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp, 4.dp))
-        }
-        if (treeName == null) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
-                "Choose the folder that holds your GPX files, for example a folder in Google Drive.",
+                if (syncFolder == null) "Not syncing" else "Syncing to $syncFolder",
+                style = MaterialTheme.typography.bodyMedium, color = Color.Gray, modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            if (syncFolder != null) {
+                TextButton(onClick = onSyncNow, enabled = !busy) { Text("Sync now") }
+                TextButton(onClick = onStopSync, enabled = !busy) { Text("Stop") }
+            }
+            TextButton(onClick = onPickSync, enabled = !busy) { Text(if (syncFolder == null) "Set up sync…" else "Change") }
+        }
+        if (status != null) {
+            Text(status, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp, 4.dp))
+        } else if (lastResult != null) {
+            Text(lastResult, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+        }
+        if (folders.isEmpty() && !busy) {
+            Text(
+                "Your library is empty. Import a folder of GPX files to get started; valk keeps its own copy.",
                 modifier = Modifier.padding(16.dp),
             )
             return@Column
@@ -99,7 +116,7 @@ fun FolderSheet(
                     }
                 }
                 if (f.path in expanded) {
-                    items(f.direct, key = { "i:" + it.docId }) { item ->
+                    items(f.direct, key = { "i:" + it.path }) { item ->
                         Row(
                             Modifier.fillMaxWidth().clickable { onItem(item) }
                                 .padding(start = (8 + 16 * (f.depth + 1) + 20).dp, end = 16.dp, top = 8.dp, bottom = 8.dp),

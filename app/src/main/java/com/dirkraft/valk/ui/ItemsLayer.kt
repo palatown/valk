@@ -54,7 +54,7 @@ object ItemsLayer {
     /** Builds the GeoJSON for [items]. Call off the main thread. */
     fun features(items: List<Item>): FeatureCollection {
         val all = ArrayList<Feature>(items.size)
-        for (item in items) all.addAll(cache.getOrPut(item.docId + "@" + item.lastModified) { build(item) })
+        for (item in items) all.addAll(cache.getOrPut(item.path + "@" + item.lastModified) { build(item) })
         return FeatureCollection.fromFeatures(all)
     }
 
@@ -72,13 +72,13 @@ object ItemsLayer {
                 val geom = if (coords.size == 1) LineString.fromLngLats(coords[0]) else MultiLineString.fromLngLats(coords)
                 features.add(Feature.fromGeometry(geom).apply {
                     addStringProperty("type", item.type); addStringProperty("kind", "line")
-                    addStringProperty("color", color); addStringProperty("id", item.docId)
+                    addStringProperty("color", color); addStringProperty("id", item.path)
                 })
             }
             for (p in points) {
                 features.add(Feature.fromGeometry(Point.fromLngLat(p[1].toDouble(), p[0].toDouble())).apply {
                     addStringProperty("type", item.type); addStringProperty("kind", "point")
-                    addStringProperty("color", item.color?.let { color } ?: "#F42410"); addStringProperty("id", item.docId)
+                    addStringProperty("color", item.color?.let { color } ?: "#F42410"); addStringProperty("id", item.path)
                 })
             }
         }
