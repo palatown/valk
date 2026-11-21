@@ -430,7 +430,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         style = null
         m.setStyle(Style.Builder().fromJson(BaseMaps.styleJson(context, baseMap, w, offlineVersion))) { s ->
             ItemsLayer.install(s)
-            contours.install(s, below = "valk-sel-casing")
+            contours.install(s, below = BaseMaps.firstLabel(s) ?: "valk-sel-casing")
             QuakeLayer.install(s, below = "valk-sel-casing")
             style = s
         }

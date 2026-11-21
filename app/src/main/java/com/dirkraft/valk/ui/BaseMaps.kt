@@ -6,6 +6,7 @@ import org.json.JSONObject
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.HillshadeLayer
 import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.SymbolLayer
 import org.maplibre.android.style.layers.PropertyFactory.hillshadeExaggeration
 import org.maplibre.android.style.layers.PropertyFactory.visibility
 import java.io.File
@@ -69,6 +70,9 @@ object BaseMaps {
 
     private const val OFFLINE_PREFIX = "o-"
 
+    /** The base map's lowest label layer, for overlays to go under (null on raster maps: no labels). */
+    fun firstLabel(style: Style): String? = style.layers.firstOrNull { it is SymbolLayer && !it.id.startsWith("valk-") }?.id
+
     /**
      * The Protomaps style twice over: once from the built-in world map (zooms 0-6, enlarged
      * past that) and again on top from the offline areas (7-15). Where an area is downloaded
@@ -85,17 +89,19 @@ object BaseMaps {
                 .put("tiles", JSONArray().put("https://${com.dirkraft.valk.data.OfflineStore.HOST}/{z}/{x}/{y}?v=$offlineVersion"))
                 .put("minzoom", 7).put("maxzoom", 15).put("volatile", true).put("attribution", attribution)))
         val layers = style.getJSONArray("layers")
-        val out = JSONArray()
-        val top = JSONArray()
+        // Order: world shapes, offline shapes, then all labels, so relief and overlays slipped
+        // in under the labels never cover text, whichever copy the text comes from.
+        val out = JSONArray(); val top = JSONArray(); val worldLabels = JSONArray(); val offlineLabels = JSONArray()
         for (i in 0 until layers.length()) {
             val l = layers.getJSONObject(i)
             if (!l.has("source")) { out.put(l); continue } // background: once, at the bottom
-            out.put(JSONObject(l.toString()).put("source", "world"))
+            val label = l.getString("type") == "symbol"
+            (if (label) worldLabels else out).put(JSONObject(l.toString()).put("source", "world"))
             val o = JSONObject(l.toString()).put("source", "offline").put("id", OFFLINE_PREFIX + l.getString("id"))
             o.put("minzoom", maxOf(l.optDouble("minzoom", 0.0), 7.0))
-            top.put(o)
+            (if (label) offlineLabels else top).put(o)
         }
-        for (i in 0 until top.length()) out.put(top.get(i))
+        for (a in listOf(top, worldLabels, offlineLabels)) for (i in 0 until a.length()) out.put(a.get(i))
         style.put("layers", out)
         return style
     }
