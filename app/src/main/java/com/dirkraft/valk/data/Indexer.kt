@@ -5,8 +5,8 @@ import android.util.Log
 import java.io.File
 
 /** valk's own copy of the user's data: a folder tree of GPX files in app storage. */
-class Library(context: Context) {
-    val root = File(context.filesDir, "library")
+class Library(val root: File) {
+    constructor(context: Context) : this(File(context.filesDir, "library"))
 
     data class Entry(val path: String, val file: File) {
         val folder get() = path.substringBeforeLast('/', "")

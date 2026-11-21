@@ -69,21 +69,39 @@ class Importer(private val context: Context, private val library: Library) {
 
 /**
  * Outbound-only mirror of the [Library] into a picked folder (e.g. in Google Drive):
- * writes files that are new or changed since they were last written there. Nothing in
- * that folder is ever read back into valk.
+ * writes files that are new or changed since they were last written there, and removes
+ * files valk wrote there earlier that have since been moved, renamed or deleted. Nothing
+ * in that folder is ever read back into valk, and files valk didn't write are left alone.
  */
 class OutboundSync(private val context: Context, private val library: Library, private val db: ValkDb) {
-    data class Result(val written: Int, val failed: Int, val upToDate: Int)
+    data class Result(val written: Int, val failed: Int, val upToDate: Int, val removed: Int = 0)
 
     suspend fun push(tree: Uri, onProgress: (String) -> Unit): Result {
         val done = db.synced().all().associateBy { it.path }
-        val todo = library.files().filter { f ->
+        val files = library.files()
+        val todo = files.filter { f ->
             done[f.path].let { it == null || it.lastModified != f.file.lastModified() || it.size != f.file.length() }
         }
-        val upToDate = library.files().size - todo.size
-        if (todo.isEmpty()) return Result(0, 0, upToDate)
+        val gone = done.keys - files.mapTo(HashSet()) { it.path }
+        val upToDate = files.size - todo.size
+        if (todo.isEmpty() && gone.isEmpty()) return Result(0, 0, upToDate)
 
         val dirs = DirCache(tree)
+        var removed = 0
+        for (path in gone) {
+            try {
+                val dirId = dirs.find(path.substringBeforeLast('/', ""))
+                val id = dirId?.let { dirs.child(it, path.substringAfterLast('/')) }
+                if (id != null) {
+                    DocumentsContract.deleteDocument(context.contentResolver, DocumentsContract.buildDocumentUriUsingTree(tree, id))
+                    dirs.forget(dirId, path.substringAfterLast('/'))
+                    removed++
+                }
+                db.synced().delete(path)
+            } catch (e: Exception) {
+                Log.w(TAG, "sync remove failed: $path", e)
+            }
+        }
         var written = 0
         var failed = 0
         for ((i, f) in todo.withIndex()) {
@@ -109,7 +127,7 @@ class OutboundSync(private val context: Context, private val library: Library, p
             }
             onProgress("Syncing ${i + 1} of ${todo.size}…")
         }
-        return Result(written, failed, upToDate)
+        return Result(written, failed, upToDate, removed)
     }
 
     /** Folder ids in the target tree, created on demand, with their children's names. */
@@ -136,6 +154,14 @@ class OutboundSync(private val context: Context, private val library: Library, p
         fun child(dirId: String, name: String): String? = list(dirId)[name]?.takeIf { !it.second }?.first
 
         fun remember(dirId: String, name: String, id: String) { list(dirId)[name] = id to false }
+
+        fun forget(dirId: String, name: String) { list(dirId).remove(name) }
+
+        /** The folder's id if it already exists; never creates one. */
+        fun find(folder: String): String? = dirIds[folder] ?: run {
+            val parentId = find(folder.substringBeforeLast('/', "")) ?: return null
+            list(parentId)[folder.substringAfterLast('/')]?.takeIf { it.second }?.first?.also { dirIds[folder] = it }
+        }
 
         fun dir(folder: String): String = dirIds.getOrPut(folder) {
             val parentId = dir(folder.substringBeforeLast('/', ""))

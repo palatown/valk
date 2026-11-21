@@ -57,6 +57,8 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.foundation.layout.navigationBarsPadding
 import com.dirkraft.valk.ui.ChooserCard
 import com.dirkraft.valk.ui.DetailsCard
+import com.dirkraft.valk.ui.FolderPickerDialog
+import com.dirkraft.valk.ui.RenameDialog
 import com.dirkraft.valk.ui.FolderSheet
 import com.dirkraft.valk.ui.BaseMap
 import com.dirkraft.valk.ui.BaseMaps
@@ -109,6 +111,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     var showFolders by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showLayers by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var moving by remember { mutableStateOf(false) }
     val lineWidth by vm.lineWidth.collectAsStateWithLifecycle()
     val baseMap by vm.baseMap.collectAsStateWithLifecycle()
     val relief by vm.relief.collectAsStateWithLifecycle()
@@ -174,7 +178,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
             val sel = selected
             if (sel != null) {
-                DetailsCard(sel, onZoom = { map?.let { flyTo(it, sel) } }, onClose = { vm.select(null) })
+                DetailsCard(
+                    sel, onZoom = { map?.let { flyTo(it, sel) } },
+                    onRename = { renaming = true }, onMove = { moving = true },
+                    onClose = { vm.select(null) },
+                )
             } else if (candidates.isNotEmpty()) {
                 ChooserCard(candidates, onPick = { vm.select(it.path) }, onClose = { vm.select(null) })
             }
@@ -187,6 +195,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             FloatingActionButton(onClick = { showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
             FloatingActionButton(onClick = { showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
         }
+    }
+
+    selected?.let { sel ->
+        if (renaming) RenameDialog(sel.name, onRename = { vm.rename(sel, it); renaming = false }, onDismiss = { renaming = false })
+        if (moving) FolderPickerDialog(folders, sel.folder, onPick = { vm.move(sel, it); moving = false }, onDismiss = { moving = false })
     }
 
     if (showSettings) {

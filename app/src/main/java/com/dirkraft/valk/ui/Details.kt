@@ -17,6 +17,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.TextFieldValue
+import com.dirkraft.valk.FolderNode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,23 +65,38 @@ private fun Card(content: @Composable () -> Unit) {
     ) { content() }
 }
 
-/** Details for one track, route or waypoint. */
+/** Details for one track, route or waypoint. Tap the name to rename, the folder to move. */
 @Composable
-fun DetailsCard(item: Item, onZoom: () -> Unit, onClose: () -> Unit) {
+fun DetailsCard(item: Item, onZoom: () -> Unit, onRename: () -> Unit, onMove: () -> Unit, onClose: () -> Unit) {
     Card {
         Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(12.dp).background(itemColor(item), CircleShape))
-                Spacer(Modifier.width(8.dp))
-                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2,
-                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Row(
+                    Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).clickable(onClick = onRename).padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(12.dp).background(itemColor(item), CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.Default.Edit, "Rename", Modifier.padding(start = 6.dp).size(16.dp), tint = Color.Gray)
+                }
                 IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close") }
             }
             Text(
-                listOfNotNull(item.type.replaceFirstChar { it.uppercase() }, item.folder.ifEmpty { null }?.replace("/", " › "), dateOf(item))
-                    .joinToString(" · "),
+                listOfNotNull(item.type.replaceFirstChar { it.uppercase() }, dateOf(item)).joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(end = 12.dp),
             )
+            Row(
+                Modifier.padding(top = 6.dp, end = 12.dp).clip(RoundedCornerShape(8.dp)).clickable(onClick = onMove)
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Folder, "Folder", Modifier.size(16.dp), tint = FOLDER_TINT)
+                Spacer(Modifier.width(6.dp))
+                Text(folderLabel(item.folder), style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             val stats = buildList {
                 if (item.type != "waypoint") add("Distance" to miles(item.distanceM))
                 val start = item.startTime; val end = item.endTime
@@ -97,6 +132,94 @@ fun DetailsCard(item: Item, onZoom: () -> Unit, onClose: () -> Unit) {
             TextButton(onClick = onZoom, modifier = Modifier.padding(top = 4.dp)) { Text("Zoom to") }
         }
     }
+}
+
+private val FOLDER_TINT = Color(0xFF8A7A4A)
+
+/** "Trips/2026" -> "Trips › 2026"; the top of the library is "valk", as in the folder list. */
+private fun folderLabel(folder: String) = folder.ifEmpty { "valk" }.replace("/", " › ")
+
+/** Rename an item. */
+@Composable
+fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit) {
+    val start = name.trim()
+    var text by remember { mutableStateOf(TextFieldValue(start, TextRange(0, start.length))) }
+    val focus = remember { FocusRequester() }
+    val ok = text.text.isNotBlank()
+    val done = { if (ok) onRename(text.text.trim()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Rename") },
+        text = {
+            OutlinedTextField(
+                text, { text = it }, singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { done() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            )
+        },
+        confirmButton = { TextButton(onClick = done, enabled = ok) { Text("Rename") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+    LaunchedEffect(Unit) { focus.requestFocus() }
+}
+
+/** Pick a folder to move an item into, or make a new one. */
+@Composable
+fun FolderPickerDialog(folders: List<FolderNode>, current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    var newFolder by remember { mutableStateOf<String?>(null) }
+    val focus = remember { FocusRequester() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Move to folder") },
+        text = {
+            Column {
+                val nf = newFolder
+                if (nf == null) {
+                    LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                        items(folders, key = { it.path }) { f ->
+                            val here = f.path == current
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp))
+                                    .clickable(enabled = !here) { onPick(f.path) }
+                                    .padding(start = (16 * f.depth).dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = FOLDER_TINT)
+                                Spacer(Modifier.width(8.dp))
+                                Text(f.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    fontWeight = if (here) FontWeight.Bold else null)
+                                if (here) Text("here now", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                            }
+                        }
+                    }
+                    TextButton(onClick = { newFolder = "" }) {
+                        Icon(Icons.Default.CreateNewFolder, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("New folder")
+                    }
+                } else {
+                    OutlinedTextField(
+                        nf, { newFolder = it }, singleLine = true, label = { Text("New folder") },
+                        supportingText = { Text("Use / to put it inside another, like Trips/2026") },
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { if (nf.isNotBlank()) onPick(nf) }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    )
+                    LaunchedEffect(Unit) { focus.requestFocus() }
+                }
+            }
+        },
+        confirmButton = {
+            val nf = newFolder
+            if (nf != null) TextButton(onClick = { onPick(nf) }, enabled = nf.isNotBlank()) { Text("Move") }
+        },
+        dismissButton = {
+            TextButton(onClick = { if (newFolder != null) newFolder = null else onDismiss() }) {
+                Text(if (newFolder != null) "Back" else "Cancel")
+            }
+        },
+    )
 }
 
 /** Several things under the finger: pick one. */

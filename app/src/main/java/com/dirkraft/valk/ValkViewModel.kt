@@ -11,6 +11,7 @@ import com.dirkraft.valk.data.Importer
 import com.dirkraft.valk.data.Indexer
 import com.dirkraft.valk.data.Item
 import com.dirkraft.valk.data.Library
+import com.dirkraft.valk.data.LibraryEdits
 import com.dirkraft.valk.data.OutboundSync
 import com.dirkraft.valk.data.ValkDb
 import com.dirkraft.valk.ui.BaseMap
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -37,6 +39,7 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
     private val db = ValkDb.get(app)
     private val library = Library(app)
     private val indexer = Indexer(library, db)
+    private val edits = LibraryEdits(library)
     /** Import, indexing and sync all touch the library; run one at a time. */
     private val work = Mutex()
 
@@ -100,7 +103,14 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
     /** Several items under a tap, waiting for the user to pick one. */
     private val candidatePaths = MutableStateFlow<List<String>>(emptyList())
 
-    val selected: StateFlow<Item?> = combine(items, selectedPath) { all, p -> p?.let { all.find { it.path == p } } }
+    /** Where the item being renamed or moved will be once the index catches up. */
+    @Volatile private var editedTo: String? = null
+
+    // While a renamed or moved item is being re-read, keep showing it rather than blinking out.
+    val selected: StateFlow<Item?> = combine(items, selectedPath, ::Pair)
+        .scan(null as Item?) { prev, (all, p) ->
+            if (p == null) null else all.find { it.path == p } ?: prev?.takeIf { p == editedTo }
+        }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val candidates: StateFlow<List<Item>> = combine(items, candidatePaths) { all, ps ->
         val byPath = all.associateBy { it.path }
@@ -179,8 +189,10 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val r = OutboundSync(getApplication(), library, db).push(tree) { status.value = it }
             Log.i(TAG, "sync: $r in ${System.currentTimeMillis() - t0} ms")
-            if (r.written + r.failed > 0) {
-                lastResult.value = "Synced ${r.written} files to ${syncTreeName()}" + if (r.failed > 0) " (${r.failed} failed)" else ""
+            if (r.written + r.failed + r.removed > 0) {
+                lastResult.value = "Synced ${r.written} files to ${syncTreeName()}" +
+                    (if (r.removed > 0) ", removed ${r.removed} old copies" else "") +
+                    if (r.failed > 0) " (${r.failed} failed)" else ""
             }
         } catch (e: SecurityException) {
             Log.e(TAG, "sync folder access lost", e)
@@ -202,6 +214,32 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+    }
+
+    fun rename(item: Item, name: String) {
+        val n = name.trim()
+        if (n.isEmpty() || n == item.name.trim()) return
+        edit("Renaming…", item) { edits.rename(item.path, n) }
+    }
+
+    fun move(item: Item, folder: String) {
+        if (LibraryEdits.cleanFolder(folder) == item.folder) return
+        edit("Moving…", item) { edits.move(item.path, folder) }
+    }
+
+    /** Changes [item]'s file, then re-reads the library and syncs; its details stay open. */
+    private fun edit(label: String, item: Item, op: () -> String) = run(label) {
+        val to = try { op() } catch (e: Exception) {
+            Log.e(TAG, "$label ${item.path}", e)
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                android.widget.Toast.makeText(getApplication(), "Couldn't save: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+            }
+            return@run
+        }
+        editedTo = to
+        if (selectedPath.value == item.path) selectedPath.value = to
+        reindex()
+        pushIfSet()
     }
 
     fun setFolderVisible(path: String, visible: Boolean) {

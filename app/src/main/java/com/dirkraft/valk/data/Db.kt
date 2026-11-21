@@ -83,6 +83,9 @@ interface SyncedDao {
 
     @Query("DELETE FROM synced")
     suspend fun clear()
+
+    @Query("DELETE FROM synced WHERE path = :path")
+    suspend fun delete(path: String)
 }
 
 @Database(entities = [Item::class, Synced::class], version = 3, exportSchema = false)
