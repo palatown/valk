@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A falcon (Dutch: valk) gliding, wings in a V. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="52" android:scaleX="1.1" android:scaleY="1.1">
+    <path android:fillColor="#F2EBDC" android:pathData="M54,38 C56.2,38 57.4,40 57.4,42.5 L60,46 C67,43 75,40 83,38.5 C78,44 70,49.5 62,53 L59.5,56 L62.5,66 L54,63.5 L45.5,66 L48.5,56 L46,53 C38,49.5 30,44 25,38.5 C33,40 41,43 48,46 L50.6,42.5 C50.6,40 51.8,38 54,38 Z" />
+    <path android:fillColor="#E8833A" android:pathData="M54,38 C56.2,38 57.4,40 57.4,42.5 L54,44.5 L50.6,42.5 C50.6,40 51.8,38 54,38 Z" />
+    </group>
+</vector>

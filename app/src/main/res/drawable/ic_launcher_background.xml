@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Forest green with topo contour lines rising from the bottom. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#1F4236" android:pathData="M0,0h108v108h-108z" />
+    <path android:fillColor="#00000000" android:strokeColor="#356A57" android:strokeWidth="1.6"
+        android:pathData="M-4,96 C14,70 30,64 44,70 C56,75 62,58 78,56 C92,54 100,66 112,62" />
+    <path android:fillColor="#00000000" android:strokeColor="#356A57" android:strokeWidth="1.6"
+        android:pathData="M-4,106 C16,82 30,78 44,82 C58,86 64,70 78,68 C92,66 102,78 112,74" />
+    <path android:fillColor="#00000000" android:strokeColor="#356A57" android:strokeWidth="1.6"
+        android:pathData="M-4,84 C12,58 28,50 42,56 C54,61 60,44 76,42 C92,40 100,52 112,48" />
+    <path android:fillColor="#00000000" android:strokeColor="#305F4E" android:strokeWidth="1.6"
+        android:pathData="M-4,70 C10,44 26,36 40,42 C52,47 58,28 74,26 C90,24 100,36 112,32" />
+    <path android:fillColor="#00000000" android:strokeColor="#2B5646" android:strokeWidth="1.6"
+        android:pathData="M-4,56 C8,30 24,22 38,28 C50,33 56,12 72,10 C88,8 100,20 112,16" />
+</vector>
