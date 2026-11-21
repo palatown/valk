@@ -118,8 +118,9 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
         val stepFt = ContourStyle.intervalFt(zoom, density); val every = ContourStyle.INDEX_EVERY; val passes = smoothing
         val grid = grid(zoom, x, y, passes) ?: return EMPTY
         val t1 = System.nanoTime()
-        // Nothing below sea level: bathymetry in the Sound is noise on a hiking map.
-        val lines = traceContours(grid, G, G, (stepFt * FT).toFloat(), tolerance = 0.5f, minK = 0)
+        // Nothing at or below sea level: the base map draws the shore, and the elevation data
+        // around 0 is coarse bathymetry that wanders across open water.
+        val lines = traceContours(grid, G, G, (stepFt * FT).toFloat(), tolerance = 0.5f, minK = 1)
         val t2 = System.nanoTime()
         val features = ArrayList<Feature>(lines.size)
         for (line in lines) {
