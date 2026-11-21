@@ -4,13 +4,15 @@ An open, self-hostable outdoor GPS app in the spirit of Gaia GPS. Android first 
 
 ## Map data
 
-The app reads one PMTiles file from its external files folder. To cut a Washington extract from the Protomaps daily planet build:
+The Streets & trails base map has two parts:
 
-```sh
-tools/bin/pmtiles.exe extract https://build.protomaps.com/YYYYMMDD.pmtiles washington.pmtiles \
-  --bbox=-124.85,45.54,-116.91,49.01 --maxzoom=15
-adb push washington.pmtiles /sdcard/Android/data/com.dirkraft.valk/files/maps/washington.pmtiles
-```
+- **The world at zooms 0-6**, built into the app as `app/src/main/assets/world.pmtiles` (45 MB, not checked in). Cut it from a Protomaps daily build:
+
+  ```sh
+  tools/bin/pmtiles.exe extract https://build.protomaps.com/YYYYMMDD.pmtiles app/src/main/assets/world.pmtiles --maxzoom=6
+  ```
+
+- **Offline areas at zooms 7-15**, which the user paints in the app (Map layers > Offline maps). The phone cuts just those tiles out of the newest Protomaps build with byte-range requests and keeps them in an MBTiles database.
 
 `pmtiles.exe` comes from https://github.com/protomaps/go-pmtiles/releases (not checked in).
 
@@ -22,4 +24,4 @@ adb push washington.pmtiles /sdcard/Android/data/com.dirkraft.valk/files/maps/wa
 cd tools/style && npm install && npm run build
 ```
 
-Glyphs and sprites still load from protomaps.github.io; they need bundling for full offline use.
+Fonts (Latin, Greek and Cyrillic ranges) and icons are bundled under `app/src/main/assets/fonts` and `sprites`, from https://github.com/protomaps/basemaps-assets; other scripts' glyphs load from there as needed.

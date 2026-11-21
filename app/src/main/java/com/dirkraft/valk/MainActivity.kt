@@ -70,8 +70,13 @@ import com.dirkraft.valk.ui.PointCard
 import com.dirkraft.valk.ui.PointMarker
 import android.net.Uri
 import android.content.Intent
+import android.util.Log
 import com.dirkraft.valk.ui.QuakeLayer
 import com.dirkraft.valk.ui.PrecipLayer
+import com.dirkraft.valk.ui.OfflineCellsLayer
+import com.dirkraft.valk.ui.OfflineEditor
+import com.dirkraft.valk.ui.OfflineProgress
+import com.dirkraft.valk.ui.OfflineSheet
 import com.dirkraft.valk.ui.PrecipSheet
 import com.dirkraft.valk.ui.precipBadge
 import androidx.compose.material.icons.filled.WaterDrop
@@ -104,25 +109,40 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
+        // MapLibre race: when a style is replaced, the contour source's worker threads may still
+        // hand back a tile and hit "invalid native peer". Those threads are being shut down
+        // anyway; let that one error end the thread instead of the app.
+        val default = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            if (t.name.startsWith("CustomGeom") && e is IllegalStateException && e.message == "invalid native peer") {
+                android.util.Log.w("valk", "ignored ${e.message} on ${t.name} (style replaced)")
+            } else default?.uncaughtException(t, e)
+        }
         // Elevation tiles for the hillshade come from the same store the contours use.
         HttpRequestUtil.setOkHttpClient(OkHttpClient.Builder().addInterceptor(Dem.get(this).interceptor())
-            .addInterceptor(com.dirkraft.valk.data.Precip.interceptor(java.io.File(filesDir, "precip"))).build())
+            .addInterceptor(com.dirkraft.valk.data.Precip.interceptor(java.io.File(filesDir, "precip")))
+            .addInterceptor(com.dirkraft.valk.data.Bundled.interceptor(this))
+            .addInterceptor(com.dirkraft.valk.data.OfflineStore.interceptor(this)).build())
         setContent {
             MaterialTheme { MapScreen() }
         }
     }
 }
 
-/** Where the region map lives. Push it with: adb push washington.pmtiles <this path>. */
-fun regionFile(context: Context): File =
+/** Where the hand-made Washington map used to live; moved into the offline store once, then deleted. */
+fun legacyWashingtonFile(context: Context): File =
     File(context.getExternalFilesDir(null), "maps/washington.pmtiles")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(vm: ValkViewModel = viewModel()) {
     val context = LocalContext.current
-    val tiles = remember { regionFile(context) }
+    // The built-in world map is copied out of the app on first launch; the map waits for it.
+    var world by remember { mutableStateOf<File?>(null) }
+    LaunchedEffect(Unit) { world = withContext(Dispatchers.IO) { com.dirkraft.valk.data.Bundled.world(context) } }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    /** What the loaded style was built from; see the style effect. */
+    val styleKey = remember { mutableStateOf<List<Any?>>(emptyList()) }
     var style by remember { mutableStateOf<Style?>(null) }
     var showFolders by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
@@ -188,19 +208,49 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
 
     val mapView = rememberMapViewWithLifecycle()
 
+    // Offline areas: the menu, the highlighter, and background download progress.
+    var showOffline by remember { mutableStateOf(false) }
+    var offlineVersion by remember { mutableStateOf(0) }
+    val offlineCells by vm.offline.cells.collectAsStateWithLifecycle()
+    val offlineBytes by vm.offline.bytes.collectAsStateWithLifecycle()
+    val offlineBuild by vm.offline.build.collectAsStateWithLifecycle()
+    val offlineStatus by vm.offline.status.collectAsStateWithLifecycle()
+    val offlineWifi by vm.offline.wifiOnly.collectAsStateWithLifecycle()
+    val offlineDraft by vm.offline.draft.collectAsStateWithLifecycle()
+    val offlineEstimate by vm.offline.estimate.collectAsStateWithLifecycle()
+    val work by remember { androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(com.dirkraft.valk.data.OfflineWorker.NAME) }
+        .collectAsStateWithLifecycle(emptyList())
+    val offlineProgress = work.firstOrNull()?.let { w ->
+        val running = w.state == androidx.work.WorkInfo.State.RUNNING
+        val waiting = w.state == androidx.work.WorkInfo.State.ENQUEUED
+        OfflineProgress(running, waiting, w.progress.getLong(com.dirkraft.valk.data.OfflineWorker.DONE, 0), w.progress.getLong(com.dirkraft.valk.data.OfflineWorker.TOTAL, 0))
+    }
+    // When a download or the Washington move finishes, re-read the store and have the map ask again.
+    val workState = work.firstOrNull()?.state
+    var wasBusy by remember { mutableStateOf(false) }
+    LaunchedEffect(workState, offlineStatus) {
+        val busy = workState != null && !workState.isFinished || offlineStatus != null
+        if (wasBusy && !busy) { vm.offline.refresh(); offlineVersion++ }
+        wasBusy = busy
+    }
+    val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
     Box(Modifier.fillMaxSize()) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
 
-        if (baseMap == BaseMap.VECTOR && !tiles.exists()) {
-            Text(
-                "No map file yet. Push one to:\n${tiles.absolutePath}",
-                color = Color.White,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .background(Color(0xCC000000))
-                    .padding(16.dp),
+        val m = map
+        if (offlineDraft != null && m != null) {
+            OfflineEditor(
+                m, offlineEstimate,
+                onPaint = vm.offline::paint,
+                onSave = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                        askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    vm.offline.save(); showOffline = true
+                },
+                onCancel = { vm.offline.cancel(); showOffline = true },
             )
-        }
+        } else {
 
         Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
             val sel = selected
@@ -241,7 +291,6 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             FloatingActionButton(onClick = { showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
             FloatingActionButton(onClick = { showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
         }
-
         // What precipitation map is showing, so its colors aren't a mystery; tap for the menu.
         precipStyle.product?.let { p ->
             Surface(
@@ -254,6 +303,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 )
             }
         }
+        } // not editing offline areas
     }
 
     selected?.let { sel ->
@@ -266,6 +316,18 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             AboutSheet(
                 InUse(baseMap, relief, contourStyle.on, quakeStyle.on, precipStyle.product != null, precipStyle.product?.past == true),
                 onOpen = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) },
+            )
+        }
+    }
+
+    if (showOffline) {
+        ModalBottomSheet(onDismissRequest = { showOffline = false }) {
+            OfflineSheet(
+                offlineCells, offlineBytes, offlineBuild, offlineStatus, offlineProgress, offlineWifi,
+                onWifiOnly = vm.offline::setWifiOnly,
+                onEdit = { showOffline = false; vm.select(null); vm.closePoint(); vm.offline.edit() },
+                onDownload = vm.offline::download,
+                onPause = vm.offline::pause,
             )
         }
     }
@@ -289,6 +351,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     reliefStrength = reliefStrength, onReliefStrength = vm::setReliefStrength,
                     contours = contourStyle, onContours = vm::setContours,
                     quakes = quakeStyle, onQuakes = vm::setQuakeStyle,
+                    onOffline = { showLayers = false; showOffline = true },
+                    offlineSummary = offlineCells.count { it.value.first > 0 }.let { n ->
+                        if (n == 0) "Choose areas to keep in full detail" else "$n cells · ${com.dirkraft.valk.data.OfflineWorker.mb(offlineBytes)}" +
+                            if (offlineProgress?.running == true) " · downloading" else ""
+                    },
                     quakeStatus = listOfNotNull(
                         quakeFeed?.let { "USGS: ${it.quakes.size} quakes, updated ${agoShort(it.fetched)}" } ?: "USGS real-time feed. Needs signal",
                         quakeError,
@@ -349,10 +416,19 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     }
 
     // A new style for each base map; the effects keyed on style re-add tracks, relief, location.
-    LaunchedEffect(map, baseMap) {
+    LaunchedEffect(style, offlineDraft) {
+        style?.let { OfflineCellsLayer.show(it, offlineDraft) }
+    }
+
+    LaunchedEffect(map, baseMap, world, offlineVersion) {
         val m = map ?: return@LaunchedEffect
+        val w = world ?: return@LaunchedEffect
+        // Only when something that shapes the style changed: replacing it drops every source.
+        val key = listOf(m, baseMap, w, offlineVersion)
+        if (styleKey.value == key) return@LaunchedEffect
+        styleKey.value = key
         style = null
-        m.setStyle(Style.Builder().fromJson(BaseMaps.styleJson(context, baseMap, tiles))) { s ->
+        m.setStyle(Style.Builder().fromJson(BaseMaps.styleJson(context, baseMap, w, offlineVersion))) { s ->
             ItemsLayer.install(s)
             contours.install(s, below = "valk-sel-casing")
             QuakeLayer.install(s, below = "valk-sel-casing")

@@ -42,6 +42,8 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+    // The world map is read in place by offset, so keep it uncompressed in the APK.
+    androidResources { noCompress += "pmtiles" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -68,4 +70,6 @@ dependencies {
     implementation("org.maplibre.gl:android-sdk:13.7.1")
     // MapLibre's own HTTP client; we hand it one that serves elevation tiles from our store.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Offline map downloads run in the background.
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 }

@@ -12,7 +12,7 @@ import java.io.File
 
 /** The map under the user's tracks. */
 enum class BaseMap(val id: String, val label: String, val note: String) {
-    VECTOR("vector", "Streets & trails", "Offline, from the Washington map file"),
+    VECTOR("vector", "Streets & trails", "Whole world built in; offline areas you choose in full detail"),
     USGS("usgs", "USGS Topo", "Contours, trails, public land. Needs signal"),
     OPENTOPO("opentopo", "OpenTopoMap", "Contours and relief, worldwide. Needs signal");
 
@@ -29,12 +29,9 @@ object BaseMaps {
      * Style JSON for [base], with a shaded-relief layer drawn on the phone from
      * elevation tiles (hidden until [setRelief] shows it).
      */
-    fun styleJson(context: Context, base: BaseMap, vectorTiles: File): String {
+    fun styleJson(context: Context, base: BaseMap, world: File, offlineVersion: Int): String {
         val style = when (base) {
-            BaseMap.VECTOR -> JSONObject(
-                context.assets.open("style.json").bufferedReader().use { it.readText() }
-                    .replace("{PMTILES_URL}", "pmtiles://file://${vectorTiles.absolutePath}")
-            )
+            BaseMap.VECTOR -> vector(context, world, offlineVersion)
             BaseMap.USGS -> raster(
                 listOf("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}"),
                 maxzoom = 16, attribution = "USGS The National Map",
@@ -58,7 +55,8 @@ object BaseMaps {
 
         // Vector map: shade the land under water, roads and labels. Raster maps: on top.
         val layers = style.getJSONArray("layers")
-        val at = (0 until layers.length()).firstOrNull { layers.getJSONObject(it).getString("id") == "water" } ?: layers.length()
+        val ids = (0 until layers.length()).map { layers.getJSONObject(it).getString("id") }
+        val at = ids.indexOf("$OFFLINE_PREFIX" + "water").takeIf { it >= 0 } ?: ids.indexOf("water").takeIf { it >= 0 } ?: layers.length()
         val out = JSONArray()
         for (i in 0 until layers.length()) {
             if (i == at) out.put(relief)
@@ -67,6 +65,39 @@ object BaseMaps {
         if (at == layers.length()) out.put(relief)
         style.put("layers", out)
         return style.toString()
+    }
+
+    private const val OFFLINE_PREFIX = "o-"
+
+    /**
+     * The Protomaps style twice over: once from the built-in world map (zooms 0-6, enlarged
+     * past that) and again on top from the offline areas (7-15). Where an area is downloaded
+     * its full-detail layers cover the world's; elsewhere the world map shows through.
+     */
+    private fun vector(context: Context, world: File, offlineVersion: Int): JSONObject {
+        val style = JSONObject(context.assets.open("style.json").bufferedReader().use { it.readText() })
+        val attribution = "© OpenStreetMap contributors, Protomaps"
+        style.put("sources", JSONObject()
+            .put("world", JSONObject().put("type", "vector").put("url", "pmtiles://file://${world.absolutePath}").put("attribution", attribution))
+            .put("offline", JSONObject().put("type", "vector")
+                // Served by the app from its tile store; volatile keeps MapLibre from caching a second copy.
+                // The version changes when downloads land, so tiles that were empty get asked for again.
+                .put("tiles", JSONArray().put("https://${com.dirkraft.valk.data.OfflineStore.HOST}/{z}/{x}/{y}?v=$offlineVersion"))
+                .put("minzoom", 7).put("maxzoom", 15).put("volatile", true).put("attribution", attribution)))
+        val layers = style.getJSONArray("layers")
+        val out = JSONArray()
+        val top = JSONArray()
+        for (i in 0 until layers.length()) {
+            val l = layers.getJSONObject(i)
+            if (!l.has("source")) { out.put(l); continue } // background: once, at the bottom
+            out.put(JSONObject(l.toString()).put("source", "world"))
+            val o = JSONObject(l.toString()).put("source", "offline").put("id", OFFLINE_PREFIX + l.getString("id"))
+            o.put("minzoom", maxOf(l.optDouble("minzoom", 0.0), 7.0))
+            top.put(o)
+        }
+        for (i in 0 until top.length()) out.put(top.get(i))
+        style.put("layers", out)
+        return style
     }
 
     private fun raster(tiles: List<String>, maxzoom: Int, attribution: String) = JSONObject()

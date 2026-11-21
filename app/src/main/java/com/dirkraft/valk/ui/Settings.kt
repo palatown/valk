@@ -34,6 +34,9 @@ fun LayersSheet(
     reliefStrength: Float, onReliefStrength: (Float) -> Unit,
     contours: ContourStyle, onContours: (ContourStyle) -> Unit,
     quakes: QuakeStyle, onQuakes: (QuakeStyle) -> Unit,
+    onOffline: () -> Unit,
+    /** One line on the offline areas, e.g. "120 cells, 600 MB". */
+    offlineSummary: String,
     /** Where the shown quakes came from and when, or why they couldn't be updated. */
     quakeStatus: String,
 ) {
@@ -52,6 +55,17 @@ fun LayersSheet(
                     Text(b.note, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 }
             }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onOffline).padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Offline maps", style = MaterialTheme.typography.bodyLarge)
+                Text(offlineSummary, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            }
+            Text("›", style = MaterialTheme.typography.titleLarge, color = Color.Gray)
         }
 
         Section("Your tracks and routes")

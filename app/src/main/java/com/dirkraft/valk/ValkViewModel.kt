@@ -239,6 +239,9 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
     private var pointJob: kotlinx.coroutines.Job? = null
     private val dem = com.dirkraft.valk.data.Dem.get(app)
 
+    /** Offline base map areas. */
+    val offline = OfflineModel(app, viewModelScope, prefs)
+
     fun selectPoint(lat: Double, lon: Double) {
         selectedPath.value = null; candidatePaths.value = emptyList(); selectedQuakeId.value = null
         point.value = PointInfo(lat, lon)
