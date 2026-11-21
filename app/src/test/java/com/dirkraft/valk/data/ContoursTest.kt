@@ -49,6 +49,7 @@ class ContoursTest {
         assertEquals(20, com.dirkraft.valk.ui.ContourStyle.intervalFt(14, 1))
         assertEquals(400, com.dirkraft.valk.ui.ContourStyle.intervalFt(10, 1))
         assertEquals(10, com.dirkraft.valk.ui.ContourStyle.intervalFt(14, 2))
+        assertEquals(10, com.dirkraft.valk.ui.ContourStyle.intervalFt(15, 1))
         assertEquals(1000, com.dirkraft.valk.ui.ContourStyle.intervalFt(2, 0))
     }
 
