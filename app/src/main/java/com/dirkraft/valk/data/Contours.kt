@@ -13,11 +13,13 @@ class ContourLine(val k: Int, val xy: FloatArray)
  * as one polyline: closed loops repeat their first point, others end at the grid edge.
  * Neighboring grids that share an edge row/column produce lines that meet exactly.
  * Points closer than [tolerance] grid units to the simplified line are dropped.
+ * Levels below [minK] (k * step < minK * step) aren't traced.
  *
  * Primitive arrays throughout: a busy tile has hundreds of lines and tens of thousands of points.
  */
 fun traceContours(
     heights: FloatArray, w: Int, h: Int, step: Float, onlyEvery: Int = 1, tolerance: Float = 0f,
+    minK: Int = Int.MIN_VALUE,
 ): List<ContourLine> {
     // Pass 1: crossing segments, as pairs of edge ids, grouped by level.
     // Edge ids: horizontal edge from (x,y) to (x+1,y) = 2*(y*w+x); vertical (x,y)-(x,y+1) = +1.
@@ -27,7 +29,7 @@ fun traceContours(
         val tl = heights[i]; val tr = heights[i + 1]; val bl = heights[i + w]; val br = heights[i + w + 1]
         val lo = min(min(tl, tr), min(bl, br)); val hi = max(max(tl, tr), max(bl, br))
         // Levels in (lo, hi]: corners at or above the level count as "above".
-        var k = floor(lo / step).toInt() + 1
+        var k = max(floor(lo / step).toInt() + 1, minK)
         val kEnd = floor(hi / step).toInt()
         while (k <= kEnd) {
             if (onlyEvery > 1 && Math.floorMod(k, onlyEvery) != 0) { k++; continue }

@@ -44,10 +44,8 @@ import kotlin.math.tan
 /** How contour lines are drawn. Interval and index change the lines; the rest only their look. */
 data class ContourStyle(
     val on: Boolean = true,
-    /** Feet between lines. */
-    val intervalFt: Int = 40,
-    /** Every Nth line is an index line: thicker, labeled. */
-    val indexEvery: Int = 5,
+    /** How many lines for the zoom: an index into [DENSITY]; the interval follows the zoom. */
+    val density: Int = 1,
     val labels: Boolean = true,
     val color: String = COLORS[0].second,
     val opacity: Float = 0.8f,
@@ -57,8 +55,14 @@ data class ContourStyle(
     val smoothing: Int = 1,
 ) {
     companion object {
-        val INTERVALS = listOf(10, 20, 40, 50, 80, 100, 200)
-        val INDEX_EVERY = listOf(4, 5, 10)
+        val DENSITY = listOf(0 to "Fewer", 1 to "Normal", 2 to "More")
+        /** Every 5th line is an index line: thicker, labeled. */
+        const val INDEX_EVERY = 5
+        /** Intervals, ft, finest first; each zoom level in steps one rung finer. */
+        private val LADDER = intArrayOf(10, 20, 40, 100, 200, 400, 1000)
+
+        /** Feet between lines at map tile zoom [z]: Normal is 40 ft at z13, 20 at z14, 100 at z12. */
+        fun intervalFt(z: Int, density: Int): Int = LADDER[(15 - z + 1 - density).coerceIn(0, LADDER.size - 1)]
         const val INDEX_WIDTH = 2.2f
         val SMOOTHING = listOf(0 to "Off", 1 to "Light", 2 to "Strong")
         val COLORS = listOf("Brown" to "#8C5A2B", "Gray" to "#5F5F5F", "Black" to "#111111", "Orange" to "#E0661F")
@@ -70,8 +74,7 @@ data class ContourStyle(
  * Tracing a tile takes milliseconds, so lines aren't stored; the elevation tiles are (see [Dem]).
  */
 class ContourLayer(private val dem: Dem) : GeometryTileProvider {
-    @Volatile private var intervalFt = 40
-    @Volatile private var indexEvery = 5
+    @Volatile private var density = 1
     @Volatile private var smoothing = 1
     private var source: CustomGeometrySource? = null
 
@@ -93,8 +96,8 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
     }
 
     fun apply(style: Style, s: ContourStyle) {
-        if (s.intervalFt != intervalFt || s.indexEvery != indexEvery || s.smoothing != smoothing) {
-            intervalFt = s.intervalFt; indexEvery = s.indexEvery; smoothing = s.smoothing
+        if (s.density != density || s.smoothing != smoothing) {
+            density = s.density; smoothing = s.smoothing
             source?.invalidateRegion(WORLD)
         }
         val vis = visibility(if (s.on) Property.VISIBLE else Property.NONE)
@@ -112,12 +115,11 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
         val n = 1 shl zoom
         val x = floor((bounds.center.longitude + 180) / 360 * n).toInt()
         val y = floor(mercY(bounds.center.latitude) * n).toInt()
-        val stepFt = intervalFt; val every = indexEvery; val passes = smoothing
+        val stepFt = ContourStyle.intervalFt(zoom, density); val every = ContourStyle.INDEX_EVERY; val passes = smoothing
         val grid = grid(zoom, x, y, passes) ?: return EMPTY
         val t1 = System.nanoTime()
-        // Zoomed out, only index lines: the rest would be a solid smear.
-        val onlyEvery = if (zoom < DETAIL_ZOOM) every else 1
-        val lines = traceContours(grid, G, G, (stepFt * FT).toFloat(), onlyEvery, tolerance = 0.5f)
+        // Nothing below sea level: bathymetry in the Sound is noise on a hiking map.
+        val lines = traceContours(grid, G, G, (stepFt * FT).toFloat(), tolerance = 0.5f, minK = 0)
         val t2 = System.nanoTime()
         val features = ArrayList<Feature>(lines.size)
         for (line in lines) {
@@ -183,9 +185,8 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
         private const val S = Dem.SIZE
         private const val G = S + 1
         private const val FT = 0.3048
-        /** Contours start here; below, index lines only until [DETAIL_ZOOM]. */
-        private const val MIN_ZOOM = 11
-        private const val DETAIL_ZOOM = 13
+        /** Contours start here (400 ft lines at Normal). */
+        private const val MIN_ZOOM = 10
         /** Deepest elevation tiles we trace; MapLibre scales them up past this. */
         private const val MAX_ZOOM = 14
         private val EMPTY = FeatureCollection.fromFeatures(emptyList())

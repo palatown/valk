@@ -79,11 +79,12 @@ fun LayersSheet(
             Switch(checked = contours.on, onCheckedChange = { onContours(contours.copy(on = it)) })
         }
         if (contours.on) {
-            Text("Interval", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-            Chips(ContourStyle.INTERVALS, contours.intervalFt, { "$it ft" }) { onContours(contours.copy(intervalFt = it)) }
-            Text("Index line every (${contours.intervalFt * contours.indexEvery} ft)",
-                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-            Chips(ContourStyle.INDEX_EVERY, contours.indexEvery, { "$it lines" }) { onContours(contours.copy(indexEvery = it)) }
+            Text("Lines", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            Text("Spacing follows the zoom; every ${ContourStyle.INDEX_EVERY}th line is labeled",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            Chips(ContourStyle.DENSITY.map { it.first }, contours.density, { d -> ContourStyle.DENSITY.first { it.first == d }.second }) {
+                onContours(contours.copy(density = it))
+            }
             Text("Smoothing", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             Chips(ContourStyle.SMOOTHING.map { it.first }, contours.smoothing, { s -> ContourStyle.SMOOTHING.first { it.first == s }.second }) {
                 onContours(contours.copy(smoothing = it))

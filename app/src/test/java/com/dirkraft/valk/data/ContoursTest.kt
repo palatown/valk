@@ -34,6 +34,24 @@ class ContoursTest {
         assertTrue(lines.all { it.k % 4 == 0 })
     }
 
+    @Test fun minKDropsLowerLevels() {
+        // A cone from +40 at the center down to about -60 at the corners.
+        val g = FloatArray(41 * 41) { i -> (40 - 3.5 * hypot(i % 41 - 20.0, (i / 41) - 20.0)).toFloat() }
+        val all = traceContours(g, 41, 41, step = 10f)
+        assertTrue(all.any { it.k < 0 })
+        val dry = traceContours(g, 41, 41, step = 10f, minK = 0)
+        assertTrue(dry.any { it.k == 0 })
+        assertTrue(dry.all { it.k >= 0 })
+    }
+
+    @Test fun intervalFollowsZoom() {
+        assertEquals(40, com.dirkraft.valk.ui.ContourStyle.intervalFt(13, 1))
+        assertEquals(20, com.dirkraft.valk.ui.ContourStyle.intervalFt(14, 1))
+        assertEquals(400, com.dirkraft.valk.ui.ContourStyle.intervalFt(10, 1))
+        assertEquals(10, com.dirkraft.valk.ui.ContourStyle.intervalFt(14, 2))
+        assertEquals(1000, com.dirkraft.valk.ui.ContourStyle.intervalFt(2, 0))
+    }
+
     @Test fun neighborTilesMeetAtTheSeam() {
         // One 61x21 surface split into two grids that share column 30.
         val full = cone(61, 21, 30.0, 25.0)
