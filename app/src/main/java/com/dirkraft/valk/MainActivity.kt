@@ -66,6 +66,8 @@ import com.dirkraft.valk.ui.BaseMap
 import com.dirkraft.valk.ui.BaseMaps
 import com.dirkraft.valk.ui.ItemsLayer
 import com.dirkraft.valk.ui.QuakeCard
+import com.dirkraft.valk.ui.PointCard
+import com.dirkraft.valk.ui.PointMarker
 import android.net.Uri
 import android.content.Intent
 import com.dirkraft.valk.ui.QuakeLayer
@@ -103,7 +105,7 @@ class MainActivity : ComponentActivity() {
         MapLibre.getInstance(this)
         // Elevation tiles for the hillshade come from the same store the contours use.
         HttpRequestUtil.setOkHttpClient(OkHttpClient.Builder().addInterceptor(Dem.get(this).interceptor())
-            .addInterceptor(com.dirkraft.valk.data.Precip.interceptor()).build())
+            .addInterceptor(com.dirkraft.valk.data.Precip.interceptor(java.io.File(filesDir, "precip"))).build())
         setContent {
             MaterialTheme { MapScreen() }
         }
@@ -157,6 +159,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val quakeError by vm.quakeError.collectAsStateWithLifecycle()
     val selectedQuake by vm.selectedQuake.collectAsStateWithLifecycle()
     val selectedQuakeId by vm.selectedQuakeId.collectAsStateWithLifecycle()
+    val point by vm.point.collectAsStateWithLifecycle()
 
     var hasLocation by remember {
         mutableStateOf(
@@ -208,12 +211,23 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 )
             } else if (candidates.isNotEmpty()) {
                 ChooserCard(candidates, onPick = { vm.select(it.path) }, onClose = { vm.select(null) })
-            } else selectedQuake?.let { q ->
+            } else if (selectedQuake != null) {
+                val q = selectedQuake!!
                 QuakeCard(
                     q,
                     onZoom = { map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(q.lat, q.lon), 10.0), 800) },
                     onOpen = { q.url?.let { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } },
                     onClose = { vm.selectQuake(null) },
+                )
+            } else point?.let { pt ->
+                PointCard(
+                    pt, pt.precip?.let { precipBadge(it, precipMetas[it]).substringBefore(" · ") },
+                    onCopy = { text ->
+                        val cb = context.getSystemService(android.content.ClipboardManager::class.java)
+                        cb.setPrimaryClip(android.content.ClipData.newPlainText("Coordinates", text))
+                        // Android 13+ shows its own "copied" confirmation.
+                    },
+                    onClose = vm::closePoint,
                 )
             }
         }
@@ -322,7 +336,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 val quake = if (paths.isNotEmpty()) null else m.queryRenderedFeatures(
                     RectF(pt.x - tapRadius, pt.y - tapRadius, pt.x + tapRadius, pt.y + tapRadius), *QuakeLayer.TAPPABLE,
                 ).maxByOrNull { if (it.hasProperty("mag") && !it.getProperty("mag").isJsonNull) it.getNumberProperty("mag").toDouble() else -9.0 }
-                if (quake?.id() != null) vm.selectQuake(quake.id()) else vm.tapped(paths)
+                when {
+                    quake?.id() != null -> vm.selectQuake(quake.id())
+                    paths.isNotEmpty() -> vm.tapped(paths)
+                    else -> vm.selectPoint(ll.latitude, ll.longitude) // open ground: what's here
+                }
                 true
             }
         }
@@ -373,6 +391,10 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
 
     LaunchedEffect(style, quakeStyle, quakeFeed) {
         style?.let { QuakeLayer.show(it, quakeStyle, quakeFeed) }
+    }
+
+    LaunchedEffect(style, point?.lat, point?.lon) {
+        style?.let { PointMarker.show(it, point?.let { p -> LatLng(p.lat, p.lon) }) }
     }
 
     LaunchedEffect(style, selectedQuakeId) {

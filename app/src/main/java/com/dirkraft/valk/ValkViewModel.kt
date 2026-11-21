@@ -39,6 +39,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+/** A tapped point: elevation and the showing precipitation map's value there, as they come in. */
+data class PointInfo(
+    val lat: Double, val lon: Double,
+    val eleM: Double? = null, val eleDone: Boolean = false,
+    val precip: PrecipProduct? = null, val precipValue: String? = null, val precipDone: Boolean = false,
+)
+
 /** One folder in the tree, with how many items sit anywhere beneath it. */
 data class FolderNode(val path: String, val name: String, val depth: Int, val total: Int, val direct: List<Item>)
 
@@ -126,14 +133,14 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         ps.mapNotNull(byPath::get).sortedByDescending { it.startTime ?: 0 }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    fun select(path: String?) { selectedPath.value = path; candidatePaths.value = emptyList(); selectedQuakeId.value = null }
+    fun select(path: String?) { selectedPath.value = path; candidatePaths.value = emptyList(); selectedQuakeId.value = null; closePoint() }
 
     /** A map tap hit these items (may be empty). */
     fun tapped(paths: List<String>) {
         when (paths.size) {
             0 -> select(null)
             1 -> select(paths[0])
-            else -> { selectedPath.value = null; candidatePaths.value = paths; selectedQuakeId.value = null }
+            else -> { selectedPath.value = null; candidatePaths.value = paths; selectedQuakeId.value = null; closePoint() }
         }
     }
 
@@ -190,7 +197,10 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         val changed = s.product != precipStyle.value.product
         precipStyle.value = s
         prefs.edit().putString("precip", s.product?.name).putFloat("precipOpacity", s.opacity).apply()
-        if (changed) viewModelScope.launch { refreshPrecip() }
+        if (changed) viewModelScope.launch {
+            refreshPrecip()
+            point.value?.let { pt -> point.value = pt.copy(precip = null, precipValue = null, precipDone = false); withContext(Dispatchers.IO) { pointPrecip(pt.lat, pt.lon) } }
+        }
     }
 
     /**
@@ -220,8 +230,36 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     fun selectQuake(id: String?) {
-        selectedPath.value = null; candidatePaths.value = emptyList()
+        selectedPath.value = null; candidatePaths.value = emptyList(); closePoint()
         selectedQuakeId.value = id
+    }
+
+    /** A tapped spot on the map with nothing of yours there, and what's known about it. */
+    val point = MutableStateFlow<PointInfo?>(null)
+    private var pointJob: kotlinx.coroutines.Job? = null
+    private val dem = com.dirkraft.valk.data.Dem.get(app)
+
+    fun selectPoint(lat: Double, lon: Double) {
+        selectedPath.value = null; candidatePaths.value = emptyList(); selectedQuakeId.value = null
+        point.value = PointInfo(lat, lon)
+        pointJob?.cancel()
+        pointJob = viewModelScope.launch(Dispatchers.IO) {
+            launch {
+                val e = try { dem.elevationAt(lat, lon) } catch (e: Exception) { null }
+                point.value = point.value?.takeIf { it.lat == lat && it.lon == lon }?.copy(eleM = e, eleDone = true)
+            }
+            launch { pointPrecip(lat, lon) }
+        }
+    }
+
+    fun closePoint() { pointJob?.cancel(); point.value = null }
+
+    /** Reads the showing precipitation map at the point (again, when the map changes). */
+    private suspend fun pointPrecip(lat: Double, lon: Double) {
+        val p = precipStyle.value.product
+        val m = p?.let { precipMetas.value[it] }
+        val v = if (p != null && m != null) try { precip.valueAt(p, m, precip.legend(p), lat, lon) } catch (e: Exception) { null } else null
+        point.value = point.value?.takeIf { it.lat == lat && it.lon == lon }?.copy(precip = p, precipValue = v, precipDone = true)
     }
 
     /** Depth-first folder list, "" (the root) first. */
@@ -229,6 +267,7 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     init {
+        viewModelScope.launch(Dispatchers.IO) { Precip.prune(java.io.File(app.filesDir, "precip")) }
         // Earlier builds read straight from a picked folder; that link is gone now.
         prefs.getString("tree", null)?.let { old ->
             runCatching { app.contentResolver.releasePersistableUriPermission(Uri.parse(old), RW) }

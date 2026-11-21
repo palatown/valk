@@ -66,6 +66,30 @@ class Dem private constructor(private val root: File) {
             .build()
     }
 
+    /**
+     * Ground elevation in meters at a point: the most detailed stored tile from [z] down that
+     * covers it (no download needed if it's been on screen), else [z] downloaded now.
+     * Interpolated between the four nearest samples. Null if it can't be had.
+     */
+    fun elevationAt(lat: Double, lon: Double, z: Int = 13): Double? {
+        val mercY = (1 - Math.log(Math.tan(Math.toRadians(lat)) + 1 / Math.cos(Math.toRadians(lat))) / Math.PI) / 2
+        fun at(z: Int, h: FloatArray): Double {
+            val n = 1 shl z
+            val fx = ((lon + 180) / 360 * n % 1) * SIZE - 0.5; val fy = (mercY * n % 1) * SIZE - 0.5
+            val x0 = fx.toInt().coerceIn(0, SIZE - 2); val y0 = fy.toInt().coerceIn(0, SIZE - 2)
+            val tx = (fx - x0).coerceIn(0.0, 1.0); val ty = (fy - y0).coerceIn(0.0, 1.0)
+            fun v(x: Int, y: Int) = h[y * SIZE + x].toDouble()
+            return (v(x0, y0) * (1 - tx) + v(x0 + 1, y0) * tx) * (1 - ty) + (v(x0, y0 + 1) * (1 - tx) + v(x0 + 1, y0 + 1) * tx) * ty
+        }
+        fun tile(z: Int) = Pair(Math.floor((lon + 180) / 360 * (1 shl z)).toInt(), Math.floor(mercY * (1 shl z)).toInt())
+        for (zz in z downTo 8) {
+            val (x, y) = tile(zz)
+            if (File(root, "$zz/$x/$y.png").exists()) return heights(zz, x, y)?.let { at(zz, it) }
+        }
+        val (x, y) = tile(z)
+        return heights(z, x, y)?.let { at(z, it) }
+    }
+
     /** Bytes of elevation data stored on the phone. */
     fun diskBytes(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
