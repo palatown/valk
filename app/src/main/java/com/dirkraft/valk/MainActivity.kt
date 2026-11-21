@@ -212,6 +212,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     var showOffline by remember { mutableStateOf(false) }
     var offlineVersion by remember { mutableStateOf(0) }
     val offlineCells by vm.offline.cells.collectAsStateWithLifecycle()
+    val worldCover = remember { com.dirkraft.valk.ui.WorldCover() }
+    val cellsNow = androidx.compose.runtime.rememberUpdatedState(offlineCells)
     val offlineBytes by vm.offline.bytes.collectAsStateWithLifecycle()
     val offlineBuild by vm.offline.build.collectAsStateWithLifecycle()
     val offlineStatus by vm.offline.status.collectAsStateWithLifecycle()
@@ -394,6 +396,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             map = m
             m.cameraPosition = startCamera(context)
             m.addOnCameraIdleListener { saveCamera(context, m.cameraPosition) }
+            m.addOnCameraMoveListener { worldCover.update(m, cellsNow.value) }
             val tapRadius = 16 * context.resources.displayMetrics.density
             m.addOnMapClickListener { ll ->
                 val pt = m.projection.toScreenLocation(ll)
@@ -432,8 +435,14 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             ItemsLayer.install(s)
             contours.install(s, below = BaseMaps.firstLabel(s) ?: "valk-sel-casing")
             QuakeLayer.install(s, below = "valk-sel-casing")
+            worldCover.attach(s)
             style = s
         }
+    }
+
+    LaunchedEffect(style, offlineCells) {
+        val m = map
+        if (style != null && m != null) worldCover.update(m, offlineCells, force = true)
     }
 
     LaunchedEffect(style, contourStyle) {
@@ -537,7 +546,7 @@ private fun enableLocation(context: Context, map: MapLibreMap, style: Style) {
 @Composable
 private fun rememberMapViewWithLifecycle(): MapView {
     val context = LocalContext.current
-    val mapView = remember { MapView(context).apply { onCreate(null) } }
+    val mapView = remember { MapView(context).apply { onCreate(null); if (BuildConfig.DEBUG) logFrames(this) } }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -594,4 +603,24 @@ private fun agoShort(ms: Long): String {
         m < 48 * 60 -> "${m / 60} h ago"
         else -> "${m / 1440} days ago"
     }
+}
+
+/** Debug builds: every 2 s of rendering, logs frame rate, frame gaps and render cost ("adb logcat -s ValkFrames"). */
+private fun logFrames(view: MapView) {
+    val gaps = ArrayList<Double>(); val enc = ArrayList<Double>(); val ren = ArrayList<Double>()
+    var draws = 0; var last = 0L; var start = 0L
+    view.addOnDidFinishRenderingFrameListener(MapView.OnDidFinishRenderingFrameWithStatsListener { _, s ->
+        val now = System.nanoTime()
+        if (last != 0L && now - last < 500_000_000) gaps.add((now - last) / 1e6) else start = now
+        last = now
+        enc.add(s.encodingTime * 1000); ren.add(s.renderingTime * 1000); draws = s.numDrawCalls
+        if (now - start > 2_000_000_000 && gaps.size > 10) {
+            gaps.sort(); enc.sort()
+            fun p(a: List<Double>, q: Double) = a[((a.size - 1) * q).toInt()]
+            Log.i("ValkFrames", "fps %.0f  gap p50 %.1f p95 %.1f max %.1f ms  >20ms %d  encode p50 %.1f p95 %.1f max %.1f  render avg %.1f  draws %d".format(
+                gaps.size * 1000 / gaps.sum(), p(gaps, .5), p(gaps, .95), gaps.last(), gaps.count { it > 20 },
+                p(enc, .5), p(enc, .95), enc.last(), ren.average(), draws))
+            gaps.clear(); enc.clear(); ren.clear(); start = now
+        }
+    })
 }
