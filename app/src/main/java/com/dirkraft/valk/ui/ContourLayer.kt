@@ -59,9 +59,9 @@ data class ContourStyle(
         /** Every 5th line is an index line: thicker, labeled. */
         const val INDEX_EVERY = 5
         /** Intervals, ft, finest first; each zoom level in steps one rung finer. */
-        private val LADDER = intArrayOf(10, 20, 40, 100, 200, 400, 1000)
+        private val LADDER = intArrayOf(10, 20, 40, 100, 200, 400, 1000, 2000)
 
-        /** Feet between lines at map tile zoom [z]: Normal is 40 ft at z13, 20 at z14, 10 at z15. */
+        /** Feet between lines at map tile zoom [z]: Normal is 40 ft at z13, 20 at z14, 1000 at z9. */
         fun intervalFt(z: Int, density: Int): Int = LADDER[(15 - z + 1 - density).coerceIn(0, LADDER.size - 1)]
         const val INDEX_WIDTH = 2.2f
         val SMOOTHING = listOf(0 to "Off", 1 to "Light", 2 to "Strong")
@@ -186,10 +186,10 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
         private const val S = Dem.SIZE
         private const val G = S + 1
         private const val FT = 0.3048
-        /** Contours start here (400 ft lines at Normal). */
-        private const val MIN_ZOOM = 10
+        /** Contours start here (1000 ft lines at Normal). */
+        private const val MIN_ZOOM = 9
         /** Deepest elevation tiles we trace; MapLibre scales them up past this. */
-        private const val MAX_ZOOM = Dem.MAX_ZOOM
+        private const val MAX_ZOOM = 14
         private val EMPTY = FeatureCollection.fromFeatures(emptyList())
         private val WORLD = LatLngBounds.from(85.0, 180.0, -85.0, -180.0)
     }
