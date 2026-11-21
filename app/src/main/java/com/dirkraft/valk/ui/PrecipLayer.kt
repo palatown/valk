@@ -68,6 +68,7 @@ object PrecipLayer {
 private val DAY = DateTimeFormatter.ofPattern("EEE")
 private val WHEN = DateTimeFormatter.ofPattern("EEE h a")
 private val WHEN_DATE = DateTimeFormatter.ofPattern("EEE MMM d, h a")
+private val HOUR = DateTimeFormatter.ofPattern("h a")
 private fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault())
 
 /** Chip name: forecast days by weekday once their times are known ("Sun", "Wed–Thu"). */
@@ -125,8 +126,10 @@ fun PrecipSheet(
         // NOAA makes these once a day, so they stop at early this morning; say so, with the time.
         val through = PrecipProduct.entries.filter { it.past }.mapNotNull { metas[it]?.end }.maxOrNull()
         Text(
-            "Updated once a day: totals run through " +
-                (through?.let { "${WHEN.format(local(it))}, so anything since isn't counted yet" } ?: "early this morning"),
+            through?.let {
+                val hour = HOUR.format(local(it))
+                "Days run $hour to $hour. Latest through ${WHEN.format(local(it))}; totals up to now aren't available."
+            } ?: "Days run early morning to early morning. Totals up to now aren't available.",
             style = MaterialTheme.typography.bodySmall, color = Color.Gray,
         )
         row("Total over the last", PrecipProduct.entries.filter { it.past })
