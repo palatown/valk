@@ -24,6 +24,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -67,6 +69,10 @@ import com.dirkraft.valk.ui.QuakeCard
 import android.net.Uri
 import android.content.Intent
 import com.dirkraft.valk.ui.QuakeLayer
+import com.dirkraft.valk.ui.PrecipLayer
+import com.dirkraft.valk.ui.PrecipSheet
+import com.dirkraft.valk.ui.precipBadge
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import com.dirkraft.valk.ui.SettingsSheet
@@ -96,7 +102,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
         // Elevation tiles for the hillshade come from the same store the contours use.
-        HttpRequestUtil.setOkHttpClient(OkHttpClient.Builder().addInterceptor(Dem.get(this).interceptor()).build())
+        HttpRequestUtil.setOkHttpClient(OkHttpClient.Builder().addInterceptor(Dem.get(this).interceptor())
+            .addInterceptor(com.dirkraft.valk.data.Precip.interceptor()).build())
         setContent {
             MaterialTheme { MapScreen() }
         }
@@ -117,6 +124,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     var showFolders by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showLayers by remember { mutableStateOf(false) }
+    var showPrecip by remember { mutableStateOf(false) }
+    val precipStyle by vm.precipStyle.collectAsStateWithLifecycle()
+    val precipMetas by vm.precipMetas.collectAsStateWithLifecycle()
+    val precipLegend by vm.precipLegend.collectAsStateWithLifecycle()
+    val precipError by vm.precipError.collectAsStateWithLifecycle()
     var renaming by remember { mutableStateOf(false) }
     var moving by remember { mutableStateOf(false) }
     val lineWidth by vm.lineWidth.collectAsStateWithLifecycle()
@@ -212,6 +224,20 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         ) {
             FloatingActionButton(onClick = { showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
             FloatingActionButton(onClick = { showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
+            FloatingActionButton(onClick = { showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
+        }
+
+        // What precipitation map is showing, so its colors aren't a mystery; tap for the menu.
+        precipStyle.product?.let { p ->
+            Surface(
+                onClick = { showPrecip = true }, shape = RoundedCornerShape(50), tonalElevation = 3.dp, shadowElevation = 4.dp,
+                modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp),
+            ) {
+                Text(
+                    precipBadge(p, precipMetas[p]),
+                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 
@@ -225,6 +251,15 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         ModalBottomSheet(onDismissRequest = { showSettings = false }, scrimColor = Color.Transparent, sheetState = previewSheet) {
             Box(Modifier.heightIn(max = previewMax)) {
                 SettingsSheet(lineWidth = lineWidth, onLineWidth = vm::setLineWidth)
+            }
+        }
+    }
+
+    if (showPrecip) {
+        LaunchedEffect(Unit) { vm.refreshPrecip(days = true) }
+        ModalBottomSheet(onDismissRequest = { showPrecip = false }, scrimColor = Color.Transparent, sheetState = previewSheet) {
+            Box(Modifier.heightIn(max = previewMax)) {
+                PrecipSheet(precipStyle, vm::setPrecipStyle, precipMetas, precipLegend, precipError)
             }
         }
     }
@@ -327,8 +362,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         val m = map ?: return@LaunchedEffect
         with(density) {
             m.uiSettings.compassGravity = Gravity.TOP or Gravity.END
-            // Two 56dp buttons with a 12dp margin and gap; compass centered below them.
-            m.uiSettings.setCompassMargins(0, topInset + (12 + 56 + 12 + 56 + 16).dp.roundToPx(), endInset + (12 + 6).dp.roundToPx(), 0)
+            // Three 56dp buttons with a 12dp margin and gaps; compass centered below them.
+            m.uiSettings.setCompassMargins(0, topInset + (12 + 56 + 12 + 56 + 12 + 56 + 16).dp.roundToPx(), endInset + (12 + 6).dp.roundToPx(), 0)
         }
     }
 
@@ -346,6 +381,17 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
 
     // While the app is on screen and the layer is on: keep the feed fresh (it checks its own age).
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(style, precipStyle, precipMetas) {
+        style?.let { PrecipLayer.show(it, precipStyle, precipStyle.product?.let { p -> precipMetas[p] }) }
+    }
+
+    LaunchedEffect(precipStyle.product) {
+        if (precipStyle.product == null) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { vm.refreshPrecip(); delay(5 * 60_000) }
+        }
+    }
+
     LaunchedEffect(quakeStyle.on) {
         if (!quakeStyle.on) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {

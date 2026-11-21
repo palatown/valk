@@ -17,6 +17,10 @@ import com.dirkraft.valk.data.ValkDb
 import com.dirkraft.valk.ui.BaseMap
 import com.dirkraft.valk.ui.ContourStyle
 import com.dirkraft.valk.ui.QuakeStyle
+import com.dirkraft.valk.ui.PrecipStyle
+import com.dirkraft.valk.data.LegendEntry
+import com.dirkraft.valk.data.Precip
+import com.dirkraft.valk.data.PrecipProduct
 import com.dirkraft.valk.data.Quake
 import com.dirkraft.valk.data.QuakeFeed
 import com.dirkraft.valk.data.Quakes
@@ -169,6 +173,46 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
                 quakeError.value = "Couldn't update: ${e.message ?: "no connection"}"
             }
         }
+    }
+
+    /** Preference: the precipitation map showing, if any. */
+    val precipStyle = MutableStateFlow(PrecipStyle(
+        product = prefs.getString("precip", null)?.let { n -> PrecipProduct.entries.find { it.name == n } },
+        opacity = prefs.getFloat("precipOpacity", PrecipStyle().opacity),
+    ))
+    private val precip = Precip(java.io.File(app.filesDir, "precip"))
+    /** Times of each product's current run: from disk at first, then from NOAA. */
+    val precipMetas = MutableStateFlow(PrecipProduct.entries.mapNotNull { p -> precip.cachedMeta(p)?.let { p to it } }.toMap())
+    val precipLegend = MutableStateFlow<List<LegendEntry>>(emptyList())
+    val precipError = MutableStateFlow<String?>(null)
+
+    fun setPrecipStyle(s: PrecipStyle) {
+        val changed = s.product != precipStyle.value.product
+        precipStyle.value = s
+        prefs.edit().putString("precip", s.product?.name).putFloat("precipOpacity", s.opacity).apply()
+        if (changed) viewModelScope.launch { refreshPrecip() }
+    }
+
+    /**
+     * Checks NOAA for a newer run of the showing product (or of all the forecast days, whose
+     * chips are named by weekday, when [days] is set) if what we have is over [PRECIP_STALE_MS] old.
+     */
+    suspend fun refreshPrecip(days: Boolean = false) = withContext(Dispatchers.IO) {
+        val shown = precipStyle.value.product
+        val want = (if (days) PrecipProduct.entries.filter { !it.past && !it.total } else emptyList()) + listOfNotNull(shown)
+        for (p in want.distinct()) {
+            val have = precipMetas.value[p]
+            if (have != null && System.currentTimeMillis() - have.fetched < PRECIP_STALE_MS) continue
+            try {
+                val m = precip.fetchMeta(p)
+                precipMetas.value = precipMetas.value + (p to m)
+                if (p == shown) precipError.value = null
+            } catch (e: Exception) {
+                Log.w(TAG, "precip ${p.name}: ${e.message}")
+                if (p == shown) precipError.value = "Couldn't update: ${e.message ?: "no connection"}"
+            }
+        }
+        precipLegend.value = shown?.let { precip.legend(it) } ?: emptyList()
     }
 
     val selectedQuakeId = MutableStateFlow<String?>(null)
@@ -354,6 +398,8 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         const val DEFAULT_RELIEF_STRENGTH = 0.35f
         /** USGS regenerates its feeds every minute; 5 is plenty for a hiking map. */
         const val QUAKE_STALE_MS = 5 * 60_000L
+        /** NOAA updates forecasts a few times a day and the 24-hour total hourly. */
+        const val PRECIP_STALE_MS = 30 * 60_000L
         private const val RW = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }
