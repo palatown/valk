@@ -16,6 +16,11 @@ import com.dirkraft.valk.data.OutboundSync
 import com.dirkraft.valk.data.ValkDb
 import com.dirkraft.valk.ui.BaseMap
 import com.dirkraft.valk.ui.ContourStyle
+import com.dirkraft.valk.ui.QuakeStyle
+import com.dirkraft.valk.data.Quake
+import com.dirkraft.valk.data.QuakeFeed
+import com.dirkraft.valk.data.Quakes
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -117,15 +122,62 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         ps.mapNotNull(byPath::get).sortedByDescending { it.startTime ?: 0 }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    fun select(path: String?) { selectedPath.value = path; candidatePaths.value = emptyList() }
+    fun select(path: String?) { selectedPath.value = path; candidatePaths.value = emptyList(); selectedQuakeId.value = null }
 
     /** A map tap hit these items (may be empty). */
     fun tapped(paths: List<String>) {
         when (paths.size) {
             0 -> select(null)
             1 -> select(paths[0])
-            else -> { selectedPath.value = null; candidatePaths.value = paths }
+            else -> { selectedPath.value = null; candidatePaths.value = paths; selectedQuakeId.value = null }
         }
+    }
+
+    /** Preference: the earthquake layer. */
+    val quakeStyle = MutableStateFlow(QuakeStyle(
+        on = prefs.getBoolean("quakes", QuakeStyle().on),
+        minMag = prefs.getString("quakeMinMag", QuakeStyle().minMag)!!,
+        window = prefs.getString("quakeWindow", QuakeStyle().window)!!,
+    ))
+    /** The feed on the map: from disk at first, then as downloaded. */
+    val quakeFeed = MutableStateFlow<QuakeFeed?>(null)
+    /** Why the last download failed, if it did. */
+    val quakeError = MutableStateFlow<String?>(null)
+    private val quakes = Quakes(java.io.File(app.filesDir, "quakes"))
+    private val quakeLock = Mutex()
+
+    fun setQuakeStyle(s: QuakeStyle) {
+        quakeStyle.value = s
+        prefs.edit().putBoolean("quakes", s.on).putString("quakeMinMag", s.minMag).putString("quakeWindow", s.window).apply()
+        if (!s.on) selectedQuakeId.value = null
+        viewModelScope.launch { refreshQuakes() }
+    }
+
+    /** Shows the kept copy of the chosen feed, then downloads it if that's over [QUAKE_STALE_MS] old. */
+    suspend fun refreshQuakes() = withContext(Dispatchers.IO) {
+        quakeLock.withLock {
+            val s = quakeStyle.value
+            if (!s.on) return@withLock
+            if (quakeFeed.value?.feed != s.feed) { quakeFeed.value = quakes.cached(s.feed); quakeError.value = null }
+            val have = quakeFeed.value
+            if (have != null && System.currentTimeMillis() - have.fetched < QUAKE_STALE_MS) return@withLock
+            try {
+                val got = quakes.fetch(s.feed)
+                if (quakeStyle.value.feed == s.feed) { quakeFeed.value = got; quakeError.value = null }
+            } catch (e: Exception) {
+                Log.w(TAG, "quakes ${s.feed}: ${e.message}")
+                quakeError.value = "Couldn't update: ${e.message ?: "no connection"}"
+            }
+        }
+    }
+
+    val selectedQuakeId = MutableStateFlow<String?>(null)
+    val selectedQuake: StateFlow<Quake?> = combine(quakeFeed, selectedQuakeId) { f, id -> id?.let { f?.byId?.get(it) } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun selectQuake(id: String?) {
+        selectedPath.value = null; candidatePaths.value = emptyList()
+        selectedQuakeId.value = id
     }
 
     /** Depth-first folder list, "" (the root) first. */
@@ -300,6 +352,8 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_RELIEF = "relief"
         private const val KEY_RELIEF_STRENGTH = "reliefStrength"
         const val DEFAULT_RELIEF_STRENGTH = 0.35f
+        /** USGS regenerates its feeds every minute; 5 is plenty for a hiking map. */
+        const val QUAKE_STALE_MS = 5 * 60_000L
         private const val RW = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
     }
 }

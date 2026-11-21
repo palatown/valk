@@ -63,6 +63,12 @@ import com.dirkraft.valk.ui.FolderSheet
 import com.dirkraft.valk.ui.BaseMap
 import com.dirkraft.valk.ui.BaseMaps
 import com.dirkraft.valk.ui.ItemsLayer
+import com.dirkraft.valk.ui.QuakeCard
+import android.net.Uri
+import android.content.Intent
+import com.dirkraft.valk.ui.QuakeLayer
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import com.dirkraft.valk.ui.SettingsSheet
 import com.dirkraft.valk.ui.LayersSheet
 import com.dirkraft.valk.ui.ContourLayer
@@ -134,6 +140,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val selected by vm.selected.collectAsStateWithLifecycle()
     val selectedPath by vm.selectedPath.collectAsStateWithLifecycle()
     val candidates by vm.candidates.collectAsStateWithLifecycle()
+    val quakeStyle by vm.quakeStyle.collectAsStateWithLifecycle()
+    val quakeFeed by vm.quakeFeed.collectAsStateWithLifecycle()
+    val quakeError by vm.quakeError.collectAsStateWithLifecycle()
+    val selectedQuake by vm.selectedQuake.collectAsStateWithLifecycle()
+    val selectedQuakeId by vm.selectedQuakeId.collectAsStateWithLifecycle()
 
     var hasLocation by remember {
         mutableStateOf(
@@ -185,6 +196,13 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 )
             } else if (candidates.isNotEmpty()) {
                 ChooserCard(candidates, onPick = { vm.select(it.path) }, onClose = { vm.select(null) })
+            } else selectedQuake?.let { q ->
+                QuakeCard(
+                    q,
+                    onZoom = { map?.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(q.lat, q.lon), 10.0), 800) },
+                    onOpen = { q.url?.let { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) } },
+                    onClose = { vm.selectQuake(null) },
+                )
             }
         }
 
@@ -219,6 +237,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     relief = relief, onRelief = vm::setRelief,
                     reliefStrength = reliefStrength, onReliefStrength = vm::setReliefStrength,
                     contours = contourStyle, onContours = vm::setContours,
+                    quakes = quakeStyle, onQuakes = vm::setQuakeStyle,
+                    quakeStatus = listOfNotNull(
+                        quakeFeed?.let { "USGS: ${it.quakes.size} quakes, updated ${agoShort(it.fetched)}" } ?: "USGS real-time feed. Needs signal",
+                        quakeError,
+                    ).joinToString(". "),
                 )
             }
         }
@@ -259,7 +282,12 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 val hits = m.queryRenderedFeatures(
                     RectF(pt.x - tapRadius, pt.y - tapRadius, pt.x + tapRadius, pt.y + tapRadius), *ItemsLayer.TAPPABLE,
                 )
-                vm.tapped(hits.mapNotNull { it.getStringProperty("id") }.distinct())
+                val paths = hits.mapNotNull { it.getStringProperty("id") }.distinct()
+                // Your own things first; otherwise the biggest earthquake under the finger.
+                val quake = if (paths.isNotEmpty()) null else m.queryRenderedFeatures(
+                    RectF(pt.x - tapRadius, pt.y - tapRadius, pt.x + tapRadius, pt.y + tapRadius), *QuakeLayer.TAPPABLE,
+                ).maxByOrNull { if (it.hasProperty("mag") && !it.getProperty("mag").isJsonNull) it.getNumberProperty("mag").toDouble() else -9.0 }
+                if (quake?.id() != null) vm.selectQuake(quake.id()) else vm.tapped(paths)
                 true
             }
         }
@@ -272,6 +300,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         m.setStyle(Style.Builder().fromJson(BaseMaps.styleJson(context, baseMap, tiles))) { s ->
             ItemsLayer.install(s)
             contours.install(s, below = "valk-sel-casing")
+            QuakeLayer.install(s, below = "valk-sel-casing")
             style = s
         }
     }
@@ -305,6 +334,23 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
 
     LaunchedEffect(style, lineWidth) {
         style?.let { ItemsLayer.setLineWidth(it, lineWidth) }
+    }
+
+    LaunchedEffect(style, quakeStyle, quakeFeed) {
+        style?.let { QuakeLayer.show(it, quakeStyle, quakeFeed) }
+    }
+
+    LaunchedEffect(style, selectedQuakeId) {
+        style?.let { QuakeLayer.select(it, selectedQuakeId) }
+    }
+
+    // While the app is on screen and the layer is on: keep the feed fresh (it checks its own age).
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(quakeStyle.on) {
+        if (!quakeStyle.on) return@LaunchedEffect
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) { vm.refreshQuakes(); delay(60_000) }
+        }
     }
 
     LaunchedEffect(style, selectedPath) {
@@ -392,3 +438,14 @@ private fun saveCamera(context: Context, c: CameraPosition) {
 }
 
 private const val CAMERA_PREFS = "camera"
+
+/** "3 min ago" and the like, for status lines. */
+private fun agoShort(ms: Long): String {
+    val m = (System.currentTimeMillis() - ms) / 60_000
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "$m min ago"
+        m < 48 * 60 -> "${m / 60} h ago"
+        else -> "${m / 1440} days ago"
+    }
+}

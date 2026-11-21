@@ -32,6 +32,9 @@ fun LayersSheet(
     relief: Boolean, onRelief: (Boolean) -> Unit,
     reliefStrength: Float, onReliefStrength: (Float) -> Unit,
     contours: ContourStyle, onContours: (ContourStyle) -> Unit,
+    quakes: QuakeStyle, onQuakes: (QuakeStyle) -> Unit,
+    /** Where the shown quakes came from and when, or why they couldn't be updated. */
+    quakeStatus: String,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
         Text("Map layers", style = MaterialTheme.typography.titleMedium)
@@ -115,6 +118,26 @@ fun LayersSheet(
                 onValueChange = { onContours(contours.copy(opacity = (it * 20).roundToInt() / 20f)) },
                 valueRange = 0.1f..1f,
             )
+        }
+
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Earthquakes", style = MaterialTheme.typography.bodyLarge)
+                Text(quakeStatus, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            }
+            Switch(checked = quakes.on, onCheckedChange = { onQuakes(quakes.copy(on = it)) })
+        }
+        if (quakes.on) {
+            Text("From", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            Chips(QuakeStyle.WINDOWS.map { it.first }, quakes.window, { w -> QuakeStyle.WINDOWS.first { it.first == w }.second }) {
+                onQuakes(quakes.copy(window = it))
+            }
+            Text("Magnitude", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+            Chips(QuakeStyle.MAGS.map { it.first }, quakes.minMag, { m -> QuakeStyle.MAGS.first { it.first == m }.second }) {
+                onQuakes(quakes.copy(minMag = it))
+            }
+            Text("Size shows magnitude. Dark red: past hour; red: past day; orange: past week; yellow: older.",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
         }
     }
 }

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import com.dirkraft.valk.FolderNode
+import com.dirkraft.valk.data.Quake
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -131,6 +132,61 @@ fun DetailsCard(item: Item, onZoom: () -> Unit, onRename: () -> Unit, onMove: ()
             }
             TextButton(onClick = onZoom, modifier = Modifier.padding(top = 4.dp)) { Text("Zoom to") }
         }
+    }
+}
+
+/** Details for one earthquake. */
+@Composable
+fun QuakeCard(q: Quake, onZoom: () -> Unit, onOpen: () -> Unit, onClose: () -> Unit) {
+    Card {
+        Column(Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    (q.mag?.let { "M%.1f".format(it) } ?: "Earthquake") + (q.place?.let { " · $it" } ?: ""),
+                    style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+                )
+                IconButton(onClick = onClose) { Icon(Icons.Default.Close, "Close") }
+            }
+            Text(
+                "${QUAKE_TIME.format(Instant.ofEpochMilli(q.time).atZone(ZoneId.systemDefault()))} · ${ago(q.time)}",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(end = 12.dp),
+            )
+            val stats = buildList {
+                q.mag?.let { add("Magnitude" to ("%.2f".format(it) + (q.magType?.let { t -> " $t" } ?: ""))) }
+                add("Depth" to "%.1f mi (%.0f km)".format(q.depthKm / 1.609344, q.depthKm))
+                add("Felt reports" to (q.felt?.let { "%,d".format(it) } ?: "None"))
+                add("Location" to "%.4f, %.4f".format(q.lat, q.lon))
+                if (q.tsunami) add("Tsunami" to "Flagged by USGS")
+            }
+            for (row in stats.chunked(2)) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp, end = 12.dp)) {
+                    for ((label, value) in row) {
+                        Column(Modifier.weight(1f)) {
+                            Text(label, style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+                            Text(value, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+            Row(Modifier.padding(top = 4.dp)) {
+                TextButton(onClick = onZoom) { Text("Zoom to") }
+                if (q.url != null) TextButton(onClick = onOpen) { Text("USGS page") }
+            }
+        }
+    }
+}
+
+private val QUAKE_TIME = DateTimeFormatter.ofPattern("EEE MMM d, h:mm a")
+
+private fun ago(ms: Long): String {
+    val m = (System.currentTimeMillis() - ms) / 60_000
+    return when {
+        m < 1 -> "just now"
+        m < 60 -> "$m min ago"
+        m < 48 * 60 -> "${m / 60} h ago"
+        else -> "${m / 1440} days ago"
     }
 }
 
