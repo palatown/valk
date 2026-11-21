@@ -74,6 +74,7 @@ private fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefau
 /** Chip name: forecast days by weekday once their times are known ("Sun", "Wed–Thu"). */
 fun precipChip(p: PrecipProduct, meta: PrecipMeta?): String {
     if (p.past || p.total || meta == null) return p.label
+    if (p.hours <= 6) return if (local(meta.start).toLocalDate() == java.time.LocalDate.now()) "Today" else p.label
     // Days run 00Z to 00Z (late afternoon to late afternoon here): name each by the day its middle falls on.
     val first = local(meta.start + 12 * 3_600_000L)
     return if (p.hours <= 24) DAY.format(first) else "${DAY.format(first)}–${DAY.format(first.plusDays(1))}"

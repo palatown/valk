@@ -18,6 +18,8 @@ import java.time.format.DateTimeFormatter
  * NOAA renders both as images in its standard colors; the map asks for them as tiles.
  */
 enum class PrecipProduct(val past: Boolean, val label: String, private val service: String, val layer: Int, val hours: Int, val total: Boolean) {
+    // The first 6 hours of the latest issue: the rest of today up to where Day 1 starts.
+    NEXT6(false, "Next 6 hours", WPC, 13, 6, false),
     DAY1(false, "Day 1", WPC, 1, 24, false),
     DAY2(false, "Day 2", WPC, 2, 24, false),
     DAY3(false, "Day 3", WPC, 3, 24, false),
