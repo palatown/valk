@@ -122,6 +122,13 @@ fun PrecipSheet(
         row("Total over the next", PrecipProduct.entries.filter { !it.past && it.total })
         HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 4.dp))
         Text("Past", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        // NOAA makes these once a day, so they stop at early this morning; say so, with the time.
+        val through = PrecipProduct.entries.filter { it.past }.mapNotNull { metas[it]?.end }.maxOrNull()
+        Text(
+            "Updated once a day: totals run through " +
+                (through?.let { "${WHEN.format(local(it))}, so anything since isn't counted yet" } ?: "early this morning"),
+            style = MaterialTheme.typography.bodySmall, color = Color.Gray,
+        )
         row("Total over the last", PrecipProduct.entries.filter { it.past })
 
         val p = style.product
