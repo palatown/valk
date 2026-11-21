@@ -67,7 +67,7 @@ dependencies {
     implementation("androidx.room:room-ktx:2.7.1")
     ksp("androidx.room:room-compiler:2.7.1")
 
-    implementation("org.maplibre.gl:android-sdk:13.7.1")
+    implementation("org.maplibre.gl:android-sdk-opengl:13.7.1")
     // MapLibre's own HTTP client; we hand it one that serves elevation tiles from our store.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Offline map downloads run in the background.
