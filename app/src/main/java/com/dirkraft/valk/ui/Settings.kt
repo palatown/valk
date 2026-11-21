@@ -29,6 +29,7 @@ import kotlin.math.roundToInt
 @Composable
 fun LayersSheet(
     baseMap: BaseMap, onBaseMap: (BaseMap) -> Unit,
+    lineWidth: Float, onLineWidth: (Float) -> Unit,
     relief: Boolean, onRelief: (Boolean) -> Unit,
     reliefStrength: Float, onReliefStrength: (Float) -> Unit,
     contours: ContourStyle, onContours: (ContourStyle) -> Unit,
@@ -52,6 +53,18 @@ fun LayersSheet(
                 }
             }
         }
+
+        Section("Your tracks and routes")
+        ValueRow("Line width", "%.1f".format(lineWidth), lineWidth != ValkViewModel.DEFAULT_LINE_WIDTH) {
+            onLineWidth(ValkViewModel.DEFAULT_LINE_WIDTH)
+        }
+        Slider(
+            value = lineWidth,
+            // 1.0 to 6.0 in steps of 0.5
+            onValueChange = { onLineWidth((it * 2).roundToInt() / 2f) },
+            valueRange = 1f..6f,
+            steps = 9,
+        )
 
         Section("Overlays")
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -139,26 +152,6 @@ fun LayersSheet(
             Text("Size shows magnitude. Dark red: past hour; red: past day; orange: past week; yellow: older.",
                 style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
         }
-    }
-}
-
-/** User preferences. Changes apply to the map immediately. */
-@Composable
-fun SettingsSheet(lineWidth: Float, onLineWidth: (Float) -> Unit) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        Text("Settings", style = MaterialTheme.typography.titleMedium)
-
-        Section("Tracks")
-        ValueRow("Line width", "%.1f".format(lineWidth), lineWidth != ValkViewModel.DEFAULT_LINE_WIDTH) {
-            onLineWidth(ValkViewModel.DEFAULT_LINE_WIDTH)
-        }
-        Slider(
-            value = lineWidth,
-            // 1.0 to 6.0 in steps of 0.5
-            onValueChange = { onLineWidth((it * 2).roundToInt() / 2f) },
-            valueRange = 1f..6f,
-            steps = 9,
-        )
     }
 }
 

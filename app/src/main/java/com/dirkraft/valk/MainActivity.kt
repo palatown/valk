@@ -77,7 +77,8 @@ import com.dirkraft.valk.ui.precipBadge
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
-import com.dirkraft.valk.ui.SettingsSheet
+import com.dirkraft.valk.ui.AboutSheet
+import com.dirkraft.valk.ui.InUse
 import com.dirkraft.valk.ui.LayersSheet
 import com.dirkraft.valk.ui.ContourLayer
 import com.dirkraft.valk.data.Dem
@@ -124,7 +125,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     var showFolders by remember { mutableStateOf(false) }
-    var showSettings by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
     var showLayers by remember { mutableStateOf(false) }
     var showPrecip by remember { mutableStateOf(false) }
     val precipStyle by vm.precipStyle.collectAsStateWithLifecycle()
@@ -260,12 +261,12 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         if (moving) FolderPickerDialog(folders, sel.folder, onPick = { vm.move(sel, it); moving = false }, onDismiss = { moving = false })
     }
 
-    if (showSettings) {
-        // No scrim: the map behind shows changes live.
-        ModalBottomSheet(onDismissRequest = { showSettings = false }, scrimColor = Color.Transparent, sheetState = previewSheet) {
-            Box(Modifier.heightIn(max = previewMax)) {
-                SettingsSheet(lineWidth = lineWidth, onLineWidth = vm::setLineWidth)
-            }
+    if (showAbout) {
+        ModalBottomSheet(onDismissRequest = { showAbout = false }) {
+            AboutSheet(
+                InUse(baseMap, relief, contourStyle.on, quakeStyle.on, precipStyle.product != null, precipStyle.product?.past == true),
+                onOpen = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) },
+            )
         }
     }
 
@@ -283,6 +284,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             Box(Modifier.heightIn(max = previewMax)) {
                 LayersSheet(
                     baseMap = baseMap, onBaseMap = vm::setBaseMap,
+                    lineWidth = lineWidth, onLineWidth = vm::setLineWidth,
                     relief = relief, onRelief = vm::setRelief,
                     reliefStrength = reliefStrength, onReliefStrength = vm::setReliefStrength,
                     contours = contourStyle, onContours = vm::setContours,
@@ -305,7 +307,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 lastResult = lastResult,
                 syncFolder = syncTree?.let { vm.syncTreeName() },
                 onImport = { pickImport.launch(null) },
-                onSettings = { showFolders = false; showSettings = true },
+                onAbout = { showFolders = false; showAbout = true },
                 onPickSync = { pickSync.launch(null) },
                 onSyncNow = vm::syncNow,
                 onStopSync = vm::stopSync,

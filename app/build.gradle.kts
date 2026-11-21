@@ -5,6 +5,13 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+/** The checked-out commit, "+" if there are uncommitted changes; for the About screen. */
+fun gitDescribe(): String = try {
+    fun git(vararg args: String) = ProcessBuilder("git", *args).directory(rootDir).redirectErrorStream(true)
+        .start().run { inputStream.bufferedReader().readText().trim().also { waitFor() } }
+    git("rev-parse", "--short", "HEAD") + if (git("status", "--porcelain").isNotEmpty()) "+" else ""
+} catch (e: Exception) { "unknown" }
+
 android {
     namespace = "com.dirkraft.valk"
     compileSdk = 35
@@ -17,6 +24,8 @@ android {
         versionCode = 1
         versionName = "0.1"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Pixel 8 + emulator
+        buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
+        buildConfigField("String", "GIT_COMMIT", "\"${gitDescribe()}\"")
     }
 
     buildTypes {
@@ -35,6 +44,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
