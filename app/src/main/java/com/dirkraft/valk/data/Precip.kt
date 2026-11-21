@@ -27,7 +27,9 @@ enum class PrecipProduct(val past: Boolean, val label: String, private val servi
     NEXT3(false, "3 days", WPC, 9, 72, true),
     NEXT5(false, "5 days", WPC, 10, 120, true),
     NEXT7(false, "7 days", WPC, 11, 168, true),
-    LAST1(true, "24 hours", RFC, 28, 24, true),
+    // The rolling hourly 24-hour total is all "missing" in the Northwest (that River Forecast
+    // Center makes daily estimates only), so use the daily one, ending 12Z like the rest.
+    PAST1(true, "1 day", RFC, 32, 24, true),
     LAST2(true, "2 days", RFC, 36, 48, true),
     LAST3(true, "3 days", RFC, 40, 72, true),
     LAST7(true, "7 days", RFC, 56, 168, true),
