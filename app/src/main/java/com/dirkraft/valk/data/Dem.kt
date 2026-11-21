@@ -1,18 +1,31 @@
 package com.dirkraft.valk.data
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.buffer
+import okio.source
 
 /**
  * Elevation tiles (AWS Terrain Tiles, "terrarium" PNGs, 256 px, zoom 0–15), kept on disk
  * for good once fetched so anything seen once works offline. Decoded tiles are held in a
  * small in-memory cache because contouring reads each tile's neighbors too.
+ *
+ * One store for the whole app: contours read it directly, and MapLibre's hillshade gets its
+ * tiles from it through [interceptor], so each tile is downloaded once and both work offline.
+ * (MapLibre still keeps its own copy in its size-capped ambient cache; it ignores no-store.)
  */
-class Dem(private val root: File) {
+class Dem private constructor(private val root: File) {
     /** Heights in meters, row-major, [SIZE] x [SIZE]; null if the tile isn't available. */
     fun heights(z: Int, x: Int, y: Int): FloatArray? {
         val n = 1 shl z
@@ -20,11 +33,37 @@ class Dem(private val root: File) {
         val wx = ((x % n) + n) % n
         val key = "$z/$wx/$y"
         synchronized(memory) { memory[key]?.let { return it } }
-        val file = File(root, "$key.png")
-        if (!file.exists() && !download(z, wx, y, file)) return null
+        val file = file(z, wx, y) ?: return null
         val h = decode(file) ?: run { file.delete(); return null }
         synchronized(memory) { memory[key] = h }
         return h
+    }
+
+    /** The tile's PNG on disk, downloading it first if needed; null if it can't be had. */
+    private fun file(z: Int, x: Int, y: Int): File? {
+        val key = "$z/$x/$y"
+        val file = File(root, "$key.png")
+        if (file.exists()) return file
+        // One download per tile, however many map threads want it at once.
+        synchronized(locks.computeIfAbsent(key) { Any() }) {
+            return if (file.exists() || download(z, x, y, file)) file else null
+        }
+    }
+
+    /**
+     * For MapLibre's HTTP client: answers requests for elevation tiles from this store.
+     * A tile that can't be had (offline, never seen) fails like a network error, so MapLibre
+     * tries again later.
+     */
+    fun interceptor() = Interceptor { chain ->
+        val req = chain.request()
+        val m = TILE.matchEntire(req.url.toString()) ?: return@Interceptor chain.proceed(req)
+        val (z, x, y) = m.destructured
+        val f = file(z.toInt(), x.toInt(), y.toInt())
+            ?: throw java.io.IOException("elevation tile $z/$x/$y unavailable")
+        Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .body(f.source().buffer().asResponseBody(PNG, f.length()))
+            .build()
     }
 
     /** Bytes of elevation data stored on the phone. */
@@ -37,7 +76,7 @@ class Dem(private val root: File) {
             if (c.responseCode != 200) { Log.w(TAG, "dem $z/$x/$y: HTTP ${c.responseCode}"); false }
             else {
                 file.parentFile!!.mkdirs()
-                val part = File(file.path + ".part")
+                val part = File(file.path + ".${Thread.currentThread().id}.part")
                 c.inputStream.use { i -> part.outputStream().use { i.copyTo(it) } }
                 part.renameTo(file)
             }
@@ -65,7 +104,18 @@ class Dem(private val root: File) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, FloatArray>) = size > 48
     }
 
+    private val locks = ConcurrentHashMap<String, Any>()
+
     companion object {
+        @Volatile private var instance: Dem? = null
+        fun get(context: Context): Dem = instance ?: synchronized(this) {
+            instance ?: Dem(File(context.applicationContext.filesDir, "dem")).also { instance = it }
+        }
+
+        /** Where MapLibre fetches elevation tiles from; see [interceptor]. */
+        const val TILES = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"
+        private val TILE = Regex("""https://s3\.amazonaws\.com/elevation-tiles-prod/terrarium/(\d+)/(\d+)/(\d+)\.png""")
+        private val PNG = "image/png".toMediaType()
         const val SIZE = 256
         const val MAX_ZOOM = 15
         private const val URL = "https://s3.amazonaws.com/elevation-tiles-prod/terrarium"

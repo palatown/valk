@@ -65,6 +65,8 @@ import com.dirkraft.valk.ui.SettingsSheet
 import com.dirkraft.valk.ui.LayersSheet
 import com.dirkraft.valk.ui.ContourLayer
 import com.dirkraft.valk.data.Dem
+import okhttp3.OkHttpClient
+import org.maplibre.android.module.http.HttpRequestUtil
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -85,6 +87,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
+        // Elevation tiles for the hillshade come from the same store the contours use.
+        HttpRequestUtil.setOkHttpClient(OkHttpClient.Builder().addInterceptor(Dem.get(this).interceptor()).build())
         setContent {
             MaterialTheme { MapScreen() }
         }
@@ -110,7 +114,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val relief by vm.relief.collectAsStateWithLifecycle()
     val reliefStrength by vm.reliefStrength.collectAsStateWithLifecycle()
     val contourStyle by vm.contours.collectAsStateWithLifecycle()
-    val contours = remember { ContourLayer(Dem(File(context.filesDir, "dem"))) }
+    val contours = remember { ContourLayer(Dem.get(context)) }
     val sheetState = rememberModalBottomSheetState()
     // Sheets that change the map live stop at under half the screen, so the map stays in view.
     val previewSheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)

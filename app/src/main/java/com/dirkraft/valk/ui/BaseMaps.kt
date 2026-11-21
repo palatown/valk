@@ -48,7 +48,7 @@ object BaseMaps {
         // Free elevation tiles (AWS Terrain Tiles, "terrarium" encoding) for MapLibre's hillshade.
         style.getJSONObject("sources").put("valk-dem", JSONObject()
             .put("type", "raster-dem")
-            .put("tiles", JSONArray().put("https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png"))
+            .put("tiles", JSONArray().put(com.dirkraft.valk.data.Dem.TILES))
             .put("encoding", "terrarium").put("tileSize", 256).put("maxzoom", 15)
             .put("attribution", "Terrain: Mapzen, AWS Open Data"))
         val relief = JSONObject()
