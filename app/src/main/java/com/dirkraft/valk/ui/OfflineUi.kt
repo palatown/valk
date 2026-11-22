@@ -2,6 +2,10 @@ package com.dirkraft.valk.ui
 
 import android.graphics.PointF
 import androidx.compose.foundation.Canvas
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -252,9 +256,17 @@ fun OfflineSheet(
     onEdit: () -> Unit,
     onDownload: () -> Unit,
     onPause: () -> Unit,
+    onLayers: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        Text("Offline maps", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Offline maps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            FilledTonalButton(onClick = onLayers, contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
+                Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Map layers", style = MaterialTheme.typography.labelLarge)
+            }
+        }
         Text("The Streets & trails map in full detail where you choose. The whole world comes built in at less detail (zoom 6).",
             style = MaterialTheme.typography.bodySmall, color = Color.Gray)
 
