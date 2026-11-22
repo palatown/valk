@@ -13,9 +13,10 @@ import java.io.File
 
 /** The map under the user's tracks. */
 enum class BaseMap(val id: String, val label: String, val note: String) {
-    VECTOR("vector", "Streets & trails", "Whole world built in; offline areas you choose in full detail"),
-    USGS("usgs", "USGS Topo", "Contours, trails, public land. Needs signal"),
-    OPENTOPO("opentopo", "OpenTopoMap", "Contours and relief, worldwide. Needs signal");
+    // Notes are shown in both the Map layers and Offline maps sheets.
+    VECTOR("vector", "Streets & trails", "Roads, trails and places from OpenStreetMap. Whole world built in, more detail offline"),
+    USGS("usgs", "USGS Topo", "Classic US topo maps: contours, trails, public land"),
+    OPENTOPO("opentopo", "OpenTopoMap", "Topo maps with contours and relief, worldwide");
 
     companion object {
         fun of(id: String?) = entries.firstOrNull { it.id == id } ?: VECTOR
@@ -123,4 +124,13 @@ object BaseMaps {
             hillshadeExaggeration(strength),
         )
     }
+}
+
+/** Hints for the elevation layers, shared by the Map layers and Offline maps sheets. */
+object LayerNotes {
+    const val ELEVATION = "Ground heights, for relief, contours and point elevations"
+    const val RELIEF = "Hillshading from elevation data, over any base map"
+    const val CONTOURS = "Traced on the phone from elevation data"
+    /** Why the offline elevation switches move together. */
+    const val TOGETHER = "Relief and contours are both drawn from the elevation data, so they're kept offline together."
 }

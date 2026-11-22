@@ -91,7 +91,7 @@ fun LayersSheet(
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Shaded relief", style = MaterialTheme.typography.bodyLarge)
-                Text("Hillshade from elevation data, over any base map. Needs signal",
+                Text(LayerNotes.RELIEF,
                     style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
             Switch(checked = relief, onCheckedChange = onRelief)
@@ -110,7 +110,7 @@ fun LayersSheet(
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Contour lines", style = MaterialTheme.typography.bodyLarge)
-                Text("Traced on the phone from elevation data, which is kept once viewed",
+                Text(LayerNotes.CONTOURS,
                     style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
             Switch(checked = contours.on, onCheckedChange = { onContours(contours.copy(on = it)) })

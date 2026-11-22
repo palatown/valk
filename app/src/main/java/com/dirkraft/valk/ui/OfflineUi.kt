@@ -285,25 +285,18 @@ fun OfflineSheet(
                 Checkbox(checked = on, onCheckedChange = { toggle() })
                 Column {
                     Text(m.label, style = MaterialTheme.typography.bodyLarge)
-                    val note = when (m) {
-                        BaseMap.VECTOR -> build?.let { b ->
-                            val d = runCatching { LocalDate.parse(b, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
-                            "OpenStreetMap via Protomaps, ${d?.format(DateTimeFormatter.ofPattern("MMM d, yyyy")) ?: b}"
-                        } ?: "OpenStreetMap via Protomaps"
-                        BaseMap.USGS -> "Topo map images from USGS"
-                        BaseMap.OPENTOPO -> "Topo map images from OpenTopoMap"
-                    }
-                    Text(note, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    Text(m.note, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 }
             }
         }
 
         // Relief and contours are both drawn from elevation data, so they go together.
         Section("Elevation")
-        ToggleRow("Elevation data", "Ground heights, for these and point elevations", elevation) { elevation = it }
+        Text(LayerNotes.TOGETHER, style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
+        ToggleRow("Elevation data", LayerNotes.ELEVATION, elevation) { elevation = it }
         Column(Modifier.padding(start = 16.dp)) {
-            ToggleRow("Shaded relief", null, elevation) { elevation = it }
-            ToggleRow("Contour lines", null, elevation) { elevation = it }
+            ToggleRow("Shaded relief", LayerNotes.RELIEF, elevation) { elevation = it }
+            ToggleRow("Contour lines", LayerNotes.CONTOURS, elevation) { elevation = it }
         }
 
         Section("Areas")
@@ -311,6 +304,11 @@ fun OfflineSheet(
         val pending = wanted.count { it.value.first > it.value.second }
         Text(if (wanted.isEmpty()) "No offline areas yet" else "${wanted.size} cells highlighted · ${mb(bytes)} on the phone",
             style = MaterialTheme.typography.bodyLarge)
+        build?.let { b ->
+            val d = runCatching { LocalDate.parse(b, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
+            Text("Streets & trails data from ${d?.format(DateTimeFormatter.ofPattern("MMM d, yyyy")) ?: b} (OpenStreetMap via Protomaps)",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        }
         status?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
