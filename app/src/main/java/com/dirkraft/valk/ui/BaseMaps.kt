@@ -35,7 +35,7 @@ object BaseMaps {
         val style = when (base) {
             BaseMap.VECTOR -> vector(context, world, offlineVersion)
             BaseMap.USGS -> raster(
-                listOf("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}"),
+                listOf(com.dirkraft.valk.data.Usgs.TILES), // offline areas are served from the phone
                 maxzoom = 16, attribution = "USGS The National Map",
             )
             BaseMap.OPENTOPO -> raster(

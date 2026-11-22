@@ -2,6 +2,8 @@ package com.dirkraft.valk.ui
 
 import android.graphics.PointF
 import androidx.compose.foundation.Canvas
+import com.dirkraft.valk.data.OfflineLayer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.clickable
 import androidx.compose.material3.FilledTonalButton
@@ -223,6 +225,11 @@ fun OfflineEditor(
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 Text(estimateLine(estimate), style = MaterialTheme.typography.bodyMedium)
+                estimate?.parts?.takeIf { it.size > 1 }?.forEach { p ->
+                    val name = when (p.layer) { OfflineLayer.VECTOR -> "Streets & trails"; OfflineLayer.USGS -> "USGS Topo"; OfflineLayer.DEM -> "Elevation" }
+                    val ap = if (p.approx) "~" else ""
+                    Text("$name: $ap${mb(p.total)} · $ap${mb(p.download)} to download", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                }
                 estimate?.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
             }
         }
@@ -259,6 +266,11 @@ fun OfflineSheet(
     onDownload: () -> Unit,
     onPause: () -> Unit,
     onLayers: () -> Unit,
+    /** Layers kept offline, and how to change that. */
+    kept: Set<OfflineLayer>,
+    onKeep: (OfflineLayer, Boolean) -> Unit,
+    /** Cells with something not downloaded yet, over all kept layers. */
+    pending: Int,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -269,23 +281,26 @@ fun OfflineSheet(
                 Text("Map layers", style = MaterialTheme.typography.labelLarge)
             }
         }
-        // Mock-up only for now: what each choice would make available offline. Nothing here
-        // changes downloads yet; Streets & trails is the only map actually stored.
-        var maps by rememberSaveable { mutableStateOf(setOf(BaseMap.VECTOR.id)) }
-        var elevation by rememberSaveable { mutableStateOf(false) }
+        // Turning a layer off deletes its tiles, so ask first.
+        var confirmOff by remember { mutableStateOf<Pair<OfflineLayer, String>?>(null) }
+        fun keep(l: OfflineLayer, label: String, on: Boolean) = if (on) onKeep(l, true) else confirmOff = l to label
 
         Section("Base map")
         for (m in BaseMap.entries) {
-            val on = m.id in maps
-            val toggle = { maps = if (on) maps - m.id else maps + m.id }
+            val layer = when (m) { BaseMap.VECTOR -> OfflineLayer.VECTOR; BaseMap.USGS -> OfflineLayer.USGS; BaseMap.OPENTOPO -> null }
+            val on = layer != null && layer in kept
+            val toggle = { if (layer != null) keep(layer, m.label, !on) }
             Row(
-                Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 2.dp),
+                Modifier.fillMaxWidth().clickable(enabled = layer != null, onClick = toggle).padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked = on, onCheckedChange = { toggle() })
+                Checkbox(checked = on, onCheckedChange = { toggle() }, enabled = layer != null)
                 Column {
-                    Text(m.label, style = MaterialTheme.typography.bodyLarge)
+                    Text(m.label, style = MaterialTheme.typography.bodyLarge, color = if (layer == null) Color.Gray else Color.Unspecified)
                     Text(m.note, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    // OpenTopoMap is run by volunteers, and its terms don't allow downloading areas.
+                    if (layer == null) Text("Its terms don't allow downloading areas", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error)
                 }
             }
         }
@@ -293,15 +308,26 @@ fun OfflineSheet(
         // Relief and contours are both drawn from elevation data, so they go together.
         Section("Elevation")
         Text(LayerNotes.TOGETHER, style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
-        ToggleRow("Elevation data", LayerNotes.ELEVATION, elevation) { elevation = it }
+        val elevation = OfflineLayer.DEM in kept
+        val setElevation = { v: Boolean -> keep(OfflineLayer.DEM, "elevation data", v) }
+        ToggleRow("Elevation data", LayerNotes.ELEVATION, elevation, setElevation)
         Column(Modifier.padding(start = 16.dp)) {
-            ToggleRow("Shaded relief", LayerNotes.RELIEF, elevation) { elevation = it }
-            ToggleRow("Contour lines", LayerNotes.CONTOURS, elevation) { elevation = it }
+            ToggleRow("Shaded relief", LayerNotes.RELIEF, elevation, setElevation)
+            ToggleRow("Contour lines", LayerNotes.CONTOURS, elevation, setElevation)
+        }
+
+        confirmOff?.let { (l, label) ->
+            AlertDialog(
+                onDismissRequest = { confirmOff = null },
+                title = { Text("Stop keeping $label offline?") },
+                text = { Text("Its downloaded tiles for your areas will be deleted from the phone. You can download them again later.") },
+                confirmButton = { TextButton(onClick = { onKeep(l, false); confirmOff = null }) { Text("Delete") } },
+                dismissButton = { TextButton(onClick = { confirmOff = null }) { Text("Cancel") } },
+            )
         }
 
         Section("Areas")
         val wanted = cells.filterValues { it.first > 0 }
-        val pending = wanted.count { it.value.first > it.value.second }
         Text(if (wanted.isEmpty()) "No offline areas yet" else "${wanted.size} cells highlighted · ${mb(bytes)} on the phone",
             style = MaterialTheme.typography.bodyLarge)
         build?.let { b ->
@@ -339,7 +365,7 @@ fun OfflineSheet(
 
 @Composable
 private fun ToggleRow(label: String, note: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(label, style = MaterialTheme.typography.bodyLarge)
             note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }

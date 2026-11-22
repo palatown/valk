@@ -36,6 +36,32 @@ object Cell {
 }
 
 /**
+ * What can be kept offline for the painted areas, all at the cell's painted zoom. [column] is
+ * the cells-table column holding the zoom downloaded so far.
+ */
+enum class OfflineLayer(val id: String, val column: String) {
+    VECTOR("vector", "have"),
+    USGS("usgs", "usgs"),
+    DEM("dem", "dem");
+
+    companion object {
+        fun of(id: String) = entries.firstOrNull { it.id == id }
+
+        /** One cell's tiles (z, x, y) at zooms [from]..[to]: its ancestors below the cell zoom, its whole block above. */
+        fun tiles(key: Int, from: Int, to: Int): List<Triple<Int, Int, Int>> = buildList {
+            for (z in maxOf(from, Cell.MIN_ZOOM)..to) {
+                if (z < Cell.Z) { val sh = Cell.Z - z; add(Triple(z, Cell.x(key) shr sh, Cell.y(key) shr sh)) }
+                else {
+                    val sh = z - Cell.Z; val w = 1 shl sh
+                    val x0 = Cell.x(key) shl sh; val y0 = Cell.y(key) shl sh
+                    for (dx in 0 until w) for (dy in 0 until w) add(Triple(z, x0 + dx, y0 + dy))
+                }
+            }
+        }
+    }
+}
+
+/**
  * The MBTiles file plus which cells are wanted and which are downloaded. One per process
  * ([get]): the map reads tiles through [interceptor], never opening the file itself, because
  * MapLibre carries its own SQLite and two SQLites on one file in one process break each other's locks.
@@ -52,6 +78,11 @@ class OfflineStore private constructor(val file: File) {
         db.execSQL("CREATE TABLE IF NOT EXISTS map (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, tile_id INTEGER, PRIMARY KEY (zoom_level, tile_column, tile_row)) WITHOUT ROWID")
         db.execSQL("CREATE VIEW IF NOT EXISTS tiles AS SELECT map.zoom_level AS zoom_level, map.tile_column AS tile_column, map.tile_row AS tile_row, images.tile_data AS tile_data FROM map JOIN images ON images.tile_id = map.tile_id")
         db.execSQL("CREATE TABLE IF NOT EXISTS cells (cell INTEGER PRIMARY KEY, want INTEGER NOT NULL, have INTEGER NOT NULL)")
+        for (l in OfflineLayer.entries) if (l != OfflineLayer.VECTOR) try {
+            db.execSQL("ALTER TABLE cells ADD COLUMN ${l.column} INTEGER NOT NULL DEFAULT 0")
+        } catch (e: android.database.SQLException) { /* already there */ }
+        // Image tiles of raster maps (USGS). An empty blob marks a tile the server doesn't have.
+        db.execSQL("CREATE TABLE IF NOT EXISTS raster (src TEXT, z INTEGER, x INTEGER, y INTEGER, data BLOB, PRIMARY KEY (src, z, x, y)) WITHOUT ROWID")
         for ((k, v) in listOf("name" to "valk offline", "format" to "pbf", "minzoom" to "${Cell.MIN_ZOOM}", "maxzoom" to "${Cell.MAX_ZOOM}",
             "bounds" to "-180,-85.0511,180,85.0511", "attribution" to "© OpenStreetMap contributors, Protomaps")) {
             db.execSQL("INSERT OR IGNORE INTO metadata (name, value) VALUES (?, ?)", arrayOf(k, v))
@@ -84,35 +115,91 @@ class OfflineStore private constructor(val file: File) {
         } finally { db.endTransaction() }
     }
 
-    /** Deletes tiles no longer wanted: zooms above each cell's want, and ancestors nothing needs. */
-    fun applyRemovals() {
-        val cells = cells()
+    /** Which layers are kept offline (Streets & trails unless changed). */
+    fun layers(): Set<OfflineLayer> =
+        (meta("layers") ?: OfflineLayer.VECTOR.id).split(",").mapNotNull { OfflineLayer.of(it) }.toSet()
+
+    fun setLayers(on: Set<OfflineLayer>) = setMeta("layers", on.joinToString(",") { it.id })
+
+    /** cell -> zoom downloaded so far for [layer]. */
+    fun haves(layer: OfflineLayer): Map<Int, Int> = db.rawQuery("SELECT cell, ${layer.column} FROM cells", null).use { c ->
+        buildMap { while (c.moveToNext()) put(c.getInt(0), c.getInt(1)) }
+    }
+
+    fun markHave(layer: OfflineLayer, cells: Collection<Int>) {
+        for (k in cells) db.execSQL("UPDATE cells SET ${layer.column} = want WHERE cell = ?", arrayOf(k))
+    }
+
+    /**
+     * Deletes what's no longer wanted, for every layer: zooms above each cell's want (all of
+     * it for unchecked layers), and low-zoom tiles no remaining cell needs. Elevation tiles
+     * live in their own store, [dem].
+     */
+    fun applyRemovals(dem: Dem) {
+        val on = layers()
+        val want = cells().mapValues { it.value.first }
+        val haves = OfflineLayer.entries.associateWith { haves(it) }
+        // The orphaned-image sweep reads the whole store: only worth it when vector tiles went.
+        var vectorRemoved = false
         db.beginTransaction()
         try {
-            for ((k, wh) in cells) {
-                val (want, have) = wh
-                if (have <= want) continue
-                for (z in max(want + 1, Cell.Z)..have) deleteDescendants(k, z)
-                if (want == 0) db.execSQL("DELETE FROM cells WHERE cell = ?", arrayOf(k))
-                else db.execSQL("UPDATE cells SET have = ? WHERE cell = ?", arrayOf(want, k))
+            for ((k, w) in want) for (l in OfflineLayer.entries) {
+                val target = if (l in on) w else 0
+                val have = haves.getValue(l)[k] ?: 0
+                if (have <= target) continue
+                for (z in max(target + 1, Cell.Z)..have) when (l) {
+                    OfflineLayer.VECTOR -> { deleteDescendants(k, z); vectorRemoved = true }
+                    OfflineLayer.USGS -> deleteRaster(l.id, k, z)
+                    OfflineLayer.DEM -> dem.deleteBlock(k, z)
+                }
+                db.execSQL("UPDATE cells SET ${l.column} = ? WHERE cell = ?", arrayOf(target, k))
             }
+            db.execSQL("DELETE FROM cells WHERE want = 0 AND " + OfflineLayer.entries.joinToString(" AND ") { "${it.column} = 0" })
+            // Low zooms are shared between cells: keep those a wanted cell still needs.
             val needed = HashSet<Long>()
-            for ((k, wh) in cells) if (wh.first > 0) needed.addAll(Cell.ancestors(k, wh.first))
+            for ((k, w) in want) if (w > 0) needed.addAll(Cell.ancestors(k, w))
+            val vectorNeeded = if (OfflineLayer.VECTOR in on) needed else emptySet()
+            val usgsNeeded = if (OfflineLayer.USGS in on) needed else emptySet()
             for (z in Cell.MIN_ZOOM until Cell.Z) {
                 val n = 1 shl z
                 db.rawQuery("SELECT tile_column, tile_row FROM map WHERE zoom_level = ?", arrayOf("$z")).use { c ->
                     val gone = ArrayList<Pair<Int, Int>>()
                     while (c.moveToNext()) {
                         val x = c.getInt(0); val y = n - 1 - c.getInt(1)
-                        if (PmTiles.zxyToId(z, x, y) !in needed) gone.add(x to c.getInt(1))
+                        if (PmTiles.zxyToId(z, x, y) !in vectorNeeded) gone.add(x to c.getInt(1))
                     }
                     for ((x, row) in gone) db.execSQL("DELETE FROM map WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", arrayOf(z, x, row))
+                    if (gone.isNotEmpty()) vectorRemoved = true
+                }
+                db.rawQuery("SELECT x, y FROM raster WHERE src = ? AND z = ?", arrayOf(OfflineLayer.USGS.id, "$z")).use { c ->
+                    val gone = ArrayList<Pair<Int, Int>>()
+                    while (c.moveToNext()) if (PmTiles.zxyToId(z, c.getInt(0), c.getInt(1)) !in usgsNeeded) gone.add(c.getInt(0) to c.getInt(1))
+                    for ((x, y) in gone) db.execSQL("DELETE FROM raster WHERE src = ? AND z = ? AND x = ? AND y = ?", arrayOf(OfflineLayer.USGS.id, z, x, y))
                 }
             }
-            db.execSQL("DELETE FROM images WHERE tile_id NOT IN (SELECT DISTINCT tile_id FROM map)")
+            if (vectorRemoved) db.execSQL("DELETE FROM images WHERE tile_id NOT IN (SELECT DISTINCT tile_id FROM map)")
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
+
+    private fun deleteRaster(src: String, k: Int, z: Int) {
+        val s = z - Cell.Z
+        val x0 = Cell.x(k) shl s; val y0 = Cell.y(k) shl s; val w = 1 shl s
+        db.execSQL("DELETE FROM raster WHERE src = ? AND z = ? AND x BETWEEN ? AND ? AND y BETWEEN ? AND ?",
+            arrayOf(src, z, x0, x0 + w - 1, y0, y0 + w - 1))
+    }
+
+    fun hasRaster(src: String, z: Int, x: Int, y: Int): Boolean =
+        db.rawQuery("SELECT 1 FROM raster WHERE src = ? AND z = ? AND x = ? AND y = ?", arrayOf(src, "$z", "$x", "$y")).use { it.moveToFirst() }
+
+    fun putRaster(src: String, z: Int, x: Int, y: Int, data: ByteArray) =
+        db.execSQL("INSERT OR REPLACE INTO raster (src, z, x, y, data) VALUES (?, ?, ?, ?, ?)", arrayOf<Any>(src, z, x, y, data))
+
+    /** A stored raster tile's bytes; null if not stored or the server had none. */
+    fun raster(src: String, z: Int, x: Int, y: Int): ByteArray? =
+        db.rawQuery("SELECT data FROM raster WHERE src = ? AND z = ? AND x = ? AND y = ?", arrayOf(src, "$z", "$x", "$y")).use { c ->
+            if (c.moveToFirst()) c.getBlob(0)?.takeIf { it.isNotEmpty() } else null
+        }
 
     /** Removes cell [k]'s tiles at zoom [z] (its whole block of descendants, or itself at the cell zoom). */
     private fun deleteDescendants(k: Int, z: Int) {
@@ -158,9 +245,7 @@ class OfflineStore private constructor(val file: File) {
         }
     }
 
-    fun markHave(cells: Collection<Int>) {
-        for (k in cells) db.execSQL("UPDATE cells SET have = want WHERE cell = ?", arrayOf(k))
-    }
+    fun markHave(cells: Collection<Int>) = markHave(OfflineLayer.VECTOR, cells)
 
     fun bytesOnDisk(): Long = file.length() + File(file.path + "-wal").length()
 
@@ -183,6 +268,12 @@ class OfflineStore private constructor(val file: File) {
         /** Serves https://valk-offline.invalid/z/x/y from the store; 204 (empty) where nothing's stored. */
         fun interceptor(context: android.content.Context) = okhttp3.Interceptor { chain ->
             val req = chain.request()
+            Usgs.parse(req.url.toString())?.let { (z, x, y) ->
+                val t = try { get(context).raster(OfflineLayer.USGS.id, z, x, y) } catch (e: Exception) { null }
+                return@Interceptor if (t == null) chain.proceed(req)
+                else okhttp3.Response.Builder().request(req).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
+                    .body(okhttp3.ResponseBody.Companion.run { t.toResponseBody(null) }).build()
+            }
             if (req.url.host != HOST) return@Interceptor chain.proceed(req)
             val p = req.url.pathSegments
             // Stored gzipped, as Protomaps serves them; over HTTP MapLibre expects them unzipped.
@@ -205,6 +296,7 @@ class OfflinePlan(val batches: List<Batch>) {
     companion object {
         /** Fetch everything wanted but not stored. Cells go in curve order so neighbors share requests. */
         fun of(store: OfflineStore, batchCells: Int = 48): OfflinePlan {
+            if (OfflineLayer.VECTOR !in store.layers()) return OfflinePlan(emptyList())
             val cells = store.cells().filter { (_, wh) -> wh.first > wh.second }
             val haveAnc = store.storedAncestors()
             val ancestors = HashSet<Long>()

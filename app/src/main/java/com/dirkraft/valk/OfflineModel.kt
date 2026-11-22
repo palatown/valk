@@ -4,6 +4,10 @@ import android.app.Application
 import android.content.SharedPreferences
 import android.util.Log
 import com.dirkraft.valk.data.Cell
+import com.dirkraft.valk.data.Dem
+import com.dirkraft.valk.data.OfflineLayer
+import com.dirkraft.valk.data.TileLayerFetcher
+import com.dirkraft.valk.data.TileSizes
 import com.dirkraft.valk.data.OfflineFetcher
 import com.dirkraft.valk.data.OfflinePlan
 import com.dirkraft.valk.data.OfflineStore
@@ -19,12 +23,25 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
 
 /** Size of the painted areas: everything, the part not yet downloaded, and free space; null sizes if unknown. */
-data class OfflineEstimate(val total: Long?, val download: Long?, val free: Long, val note: String?)
+data class OfflineEstimate(
+    val total: Long?, val download: Long?, val free: Long, val note: String?,
+    /** The same per kept layer; [EstimatePart.approx] where sizes are sampled rather than summed. */
+    val parts: List<EstimatePart> = emptyList(),
+)
+
+data class EstimatePart(val layer: OfflineLayer, val total: Long, val download: Long, val approx: Boolean)
 
 /** Offline base map areas: what's stored, the painting draft and its size, saving and downloads. */
 class OfflineModel(private val app: Application, private val scope: CoroutineScope, private val prefs: SharedPreferences) {
     val file = OfflineWorker.file(app)
     private val store = OfflineStore.get(app)
+    private val dem = Dem.get(app)
+    private val sizes = TileSizes(dem)
+
+    /** Layers kept offline for the painted areas. */
+    val layers = MutableStateFlow(store.layers())
+    /** Cells with something not yet downloaded, over all kept layers. */
+    val pending = MutableStateFlow(0)
 
     /** cell -> (wanted zoom, downloaded zoom), as stored. */
     val cells = MutableStateFlow(store.cells())
@@ -44,7 +61,22 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
     /** Bytes of (cell, zoom)'s tiles in the newest build, as measured. */
     private val cellBytes = ConcurrentHashMap<Long, Long>()
 
-    init { scope.launch(Dispatchers.IO) { migrateWashington() } }
+    init { scope.launch(Dispatchers.IO) { migrateWashington(); refresh() } }
+
+    /**
+     * Keeps [layer] offline or not. Turning one off deletes its downloaded tiles; turning one
+     * on leaves the download to the user (see [download]).
+     */
+    fun setLayer(layer: OfflineLayer, on: Boolean) {
+        val next = if (on) layers.value + layer else layers.value - layer
+        layers.value = next
+        scope.launch(Dispatchers.IO) {
+            store.setLayers(next)
+            if (!on) store.applyRemovals(dem)
+            refresh()
+            if (draft.value != null) updateEstimate()
+        }
+    }
 
     fun setWifiOnly(on: Boolean) { wifiOnly.value = on; prefs.edit().putBoolean("offlineWifiOnly", on).apply() }
 
@@ -67,9 +99,9 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
         cancel()
         scope.launch(Dispatchers.IO) {
             store.setWanted(d)
-            store.applyRemovals()
+            store.applyRemovals(dem)
             refresh()
-            if (cells.value.values.any { it.first > it.second }) OfflineWorker.start(app, wifiOnly.value)
+            if (pending.value > 0) OfflineWorker.start(app, wifiOnly.value)
         }
     }
 
@@ -78,7 +110,14 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
 
     /** Re-reads the store (after downloads move on). */
     fun refresh() {
-        cells.value = store.cells(); bytes.value = store.bytesOnDisk(); build.value = store.meta("build")
+        cells.value = store.cells(); build.value = store.meta("build")
+        val f = TileLayerFetcher(store, dem)
+        pending.value = store.layers().flatMap { l ->
+            if (l == OfflineLayer.VECTOR) cells.value.filterValues { it.first > it.second }.keys else f.pending(l).keys
+        }.toSet().size
+        bytes.value = store.bytesOnDisk()
+        // Elevation tiles are files (including any seen while browsing); counting them walks the folder.
+        scope.launch(Dispatchers.IO) { bytes.value = store.bytesOnDisk() + dem.diskBytes() }
     }
 
     private fun updateEstimate() {
@@ -95,8 +134,10 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
                 Log.w(OfflineStore.TAG, "estimate: ${e.message}")
                 estimate.value = OfflineEstimate(null, null, free, "Sizes need a connection"); return@launch
             }
+            val on = layers.value
+            val parts = ArrayList<EstimatePart>()
             var total = 0L; var download = 0L; var measured = 0; var shown = 0L
-            for ((k, want) in d) {
+            if (OfflineLayer.VECTOR in on) for ((k, want) in d) {
                 for (z in Cell.Z..want) {
                     val key = k.toLong() * 16 + z
                     val b = cellBytes[key] ?: run {
@@ -108,16 +149,28 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
                 }
                 measured++
                 val now = System.currentTimeMillis()
-                if (now - shown > 500) { shown = now; estimate.value = OfflineEstimate(total, download, free, "Measuring $measured of ${d.size} cells…") }
+                if (now - shown > 500) { shown = now; estimate.value = OfflineEstimate(total, download, free, "Measuring $measured of ${d.size} cells…", parts.toList()) }
             }
             // Zooms 7-10: tiles bigger than a cell, shared by the cells under them; count each once.
-            val stored = store.storedAncestors()
-            for (id in d.flatMap { (k, want) -> Cell.ancestors(k, want) }.toSet()) {
-                val b = cellBytes[-id - 1] ?: a.entries(id, id + 1).sumOf { it.length.toLong() }.also { cellBytes[-id - 1] = it }
-                total += b
-                if (id !in stored) download += b
+            if (OfflineLayer.VECTOR in on) {
+                val stored = store.storedAncestors()
+                for (id in d.flatMap { (k, want) -> Cell.ancestors(k, want) }.toSet()) {
+                    val b = cellBytes[-id - 1] ?: a.entries(id, id + 1).sumOf { it.length.toLong() }.also { cellBytes[-id - 1] = it }
+                    total += b
+                    if (id !in stored) download += b
+                }
+                parts.add(EstimatePart(OfflineLayer.VECTOR, total, download, approx = false))
             }
-            estimate.value = OfflineEstimate(total, download, free, null)
+            // Elevation and USGS have no index to sum: a few tiles' sizes stand in for the rest.
+            var note: String? = null
+            for (l in listOf(OfflineLayer.USGS, OfflineLayer.DEM)) if (l in on) {
+                estimate.value = OfflineEstimate(total, download, free, "Measuring ${l.id} tile sizes…", parts.toList())
+                val e = sizes.estimate(l, d, store.haves(l))
+                if (e == null) { note = "Some sizes need a connection"; continue }
+                total += e.first; download += e.second
+                parts.add(EstimatePart(l, e.first, e.second, approx = true))
+            }
+            estimate.value = OfflineEstimate(total, download, free, note, parts)
         }
     }
 

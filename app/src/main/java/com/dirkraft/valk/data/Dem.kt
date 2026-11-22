@@ -90,6 +90,35 @@ class Dem private constructor(private val root: File) {
         return heights(z, x, y)?.let { at(z, it) }
     }
 
+    /**
+     * For offline downloads: makes sure tile z/x/y is on the phone. Returns the bytes
+     * downloaded (0 if it was already here), or -1 if it couldn't be had.
+     */
+    fun ensure(z: Int, x: Int, y: Int): Long {
+        val f = File(root, "$z/$x/$y.png")
+        if (f.exists()) return 0
+        return file(z, x, y)?.length() ?: -1
+    }
+
+    /** Deletes cell [cell]'s block of tiles at zoom [z] (z at or above the cell zoom). */
+    fun deleteBlock(cell: Int, z: Int) {
+        val s = z - Cell.Z
+        val x0 = Cell.x(cell) shl s; val y0 = Cell.y(cell) shl s; val w = 1 shl s
+        for (x in x0 until x0 + w) for (y in y0 until y0 + w) File(root, "$z/$x/$y.png").delete()
+        synchronized(memory) { memory.keys.removeAll { it.startsWith("$z/") } }
+    }
+
+    /** Size of tile z/x/y: on the phone if it's here, else as the server reports it; null if unknown. */
+    fun size(z: Int, x: Int, y: Int): Long? {
+        val f = File(root, "$z/$x/$y.png")
+        if (f.exists()) return f.length()
+        return try {
+            val c = URL("$URL/$z/$x/$y.png").openConnection() as HttpURLConnection
+            c.requestMethod = "HEAD"; c.connectTimeout = 10_000; c.readTimeout = 10_000
+            try { if (c.responseCode == 200) c.contentLengthLong.takeIf { it >= 0 } else null } finally { c.disconnect() }
+        } catch (e: Exception) { null }
+    }
+
     /** Bytes of elevation data stored on the phone. */
     fun diskBytes(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 

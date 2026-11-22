@@ -27,23 +27,54 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val store = OfflineStore.get(applicationContext)
         return try {
-            store.applyRemovals()
+            val dem = Dem.get(applicationContext)
+            var t = System.currentTimeMillis()
+            store.applyRemovals(dem)
+            Log.i(OfflineStore.TAG, "download: removals in ${System.currentTimeMillis() - t} ms")
+            val on = store.layers()
             val plan = OfflinePlan.of(store)
-            if (plan.batches.isEmpty()) return Result.success()
+            val tiles = TileLayerFetcher(store, dem)
+            val rasters = listOf(OfflineLayer.DEM, OfflineLayer.USGS).filter { it in on }.associateWith { tiles.pending(it) }.filterValues { it.isNotEmpty() }
+            if (plan.batches.isEmpty() && rasters.isEmpty()) return Result.success()
             setForeground(info(0, 0))
-            val build = ProtomapsBuilds.latest()
-            val source = PmTiles.HttpSource(ProtomapsBuilds.url(build))
-            val archive = PmTiles.Archive(source, indexDir(applicationContext, build))
-            val fetcher = OfflineFetcher(archive, source, store)
-            val total = fetcher.size(plan)
-            store.setMeta("build", build)
+            var total = 0L
+            var done = 0L
             var lastNote = 0L
-            fetcher.run(plan, onProgress = { done ->
-                setProgressAsync(workDataOf(DONE to done, TOTAL to total))
+            fun progress() {
+                if (isStopped) return
+                setProgressAsync(workDataOf(DONE to done, TOTAL to maxOf(total, done)))
                 val now = System.currentTimeMillis()
-                if (now - lastNote > 1000) { lastNote = now; setForegroundAsync(info(done, total)) }
-            }, cancelled = { isStopped })
-            if (!isStopped) store.db.execSQL("DELETE FROM images WHERE tile_id NOT IN (SELECT DISTINCT tile_id FROM map)")
+                if (now - lastNote > 1000) { lastNote = now; setForegroundAsync(info(done, maxOf(total, done))) }
+            }
+            // Sizes up front where they're cheap to know: exact for the vector map, estimated for the rest.
+            val sizes = TileSizes(dem)
+            val want = store.cells().mapValues { it.value.first }.filterValues { it > 0 }
+            val t0 = System.currentTimeMillis()
+            for (l in rasters.keys) total += sizes.estimate(l, want, store.haves(l))?.second ?: 0
+            Log.i(OfflineStore.TAG, "download: sizes in ${System.currentTimeMillis() - t0} ms")
+            Log.i(OfflineStore.TAG, "download: vector ${plan.batches.size} batches, " +
+                rasters.entries.joinToString { "${it.key.id} ${it.value.size} cells" } + ", ~${mb(total)} sampled")
+            progress()
+            if (plan.batches.isNotEmpty()) {
+                val build = ProtomapsBuilds.latest()
+                val source = PmTiles.HttpSource(ProtomapsBuilds.url(build))
+                val archive = PmTiles.Archive(source, indexDir(applicationContext, build))
+                val fetcher = OfflineFetcher(archive, source, store)
+                total += fetcher.size(plan)
+                progress()
+                store.setMeta("build", build)
+                val before = done
+                fetcher.run(plan, onProgress = { d -> done = before + d; progress() }, cancelled = { isStopped })
+                if (!isStopped) store.db.execSQL("DELETE FROM images WHERE tile_id NOT IN (SELECT DISTINCT tile_id FROM map)")
+            }
+            val lock = Any()
+            for ((l, cells) in rasters) {
+                if (isStopped) break
+                Log.i(OfflineStore.TAG, "download: ${l.id} for ${cells.size} cells")
+                val ok = tiles.run(l, cells, onBytes = { b -> synchronized(lock) { done += b; progress() } }, cancelled = { isStopped })
+                Log.i(OfflineStore.TAG, "download: ${l.id} ${if (ok) "done" else "stopped"}")
+                if (!ok && !isStopped) error("some ${l.id} tiles couldn't be downloaded")
+            }
             Result.success()
         } catch (e: Exception) {
             Log.w(OfflineStore.TAG, "download: ${e.message}", e)

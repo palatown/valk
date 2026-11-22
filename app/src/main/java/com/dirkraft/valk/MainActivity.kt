@@ -109,6 +109,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MapLibre.getInstance(this)
+        // Offline areas, elevation and USGS tiles are answered from the phone through MapLibre's
+        // HTTP client (see the interceptors below). Without a network MapLibre stops asking at
+        // all, so keep it asking: requests that really need the internet just fail and retry.
+        MapLibre.setConnected(true)
         // MapLibre race: when a style is replaced, the contour source's worker threads may still
         // hand back a tile and hit "invalid native peer". Those threads are being shut down
         // anyway; let that one error end the thread instead of the app.
@@ -220,6 +224,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val offlineWifi by vm.offline.wifiOnly.collectAsStateWithLifecycle()
     val offlineDraft by vm.offline.draft.collectAsStateWithLifecycle()
     val offlineEstimate by vm.offline.estimate.collectAsStateWithLifecycle()
+    val offlineLayers by vm.offline.layers.collectAsStateWithLifecycle()
+    val offlinePending by vm.offline.pending.collectAsStateWithLifecycle()
     val work by remember { androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(com.dirkraft.valk.data.OfflineWorker.NAME) }
         .collectAsStateWithLifecycle(emptyList())
     val offlineProgress = work.firstOrNull()?.let { w ->
@@ -331,6 +337,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 onDownload = vm.offline::download,
                 onPause = vm.offline::pause,
                 onLayers = { showOffline = false; showLayers = true },
+                kept = offlineLayers, onKeep = vm.offline::setLayer, pending = offlinePending,
             )
         }
     }
