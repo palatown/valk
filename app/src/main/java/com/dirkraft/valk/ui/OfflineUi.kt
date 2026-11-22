@@ -2,6 +2,8 @@ package com.dirkraft.valk.ui
 
 import android.graphics.PointF
 import androidx.compose.foundation.Canvas
+import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.foundation.layout.width
@@ -267,19 +269,48 @@ fun OfflineSheet(
                 Text("Map layers", style = MaterialTheme.typography.labelLarge)
             }
         }
-        Text("The Streets & trails map in full detail where you choose. The whole world comes built in at less detail (zoom 6).",
-            style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        // Mock-up only for now: what each choice would make available offline. Nothing here
+        // changes downloads yet; Streets & trails is the only map actually stored.
+        var maps by rememberSaveable { mutableStateOf(setOf(BaseMap.VECTOR.id)) }
+        var elevation by rememberSaveable { mutableStateOf(false) }
 
-        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+        Section("Base map")
+        for (m in BaseMap.entries) {
+            val on = m.id in maps
+            val toggle = { maps = if (on) maps - m.id else maps + m.id }
+            Row(
+                Modifier.fillMaxWidth().clickable(onClick = toggle).padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Checkbox(checked = on, onCheckedChange = { toggle() })
+                Column {
+                    Text(m.label, style = MaterialTheme.typography.bodyLarge)
+                    val note = when (m) {
+                        BaseMap.VECTOR -> build?.let { b ->
+                            val d = runCatching { LocalDate.parse(b, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
+                            "OpenStreetMap via Protomaps, ${d?.format(DateTimeFormatter.ofPattern("MMM d, yyyy")) ?: b}"
+                        } ?: "OpenStreetMap via Protomaps"
+                        BaseMap.USGS -> "Topo map images from USGS"
+                        BaseMap.OPENTOPO -> "Topo map images from OpenTopoMap"
+                    }
+                    Text(note, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                }
+            }
+        }
+
+        // Relief and contours are both drawn from elevation data, so they go together.
+        Section("Elevation")
+        ToggleRow("Elevation data", "Ground heights, for these and point elevations", elevation) { elevation = it }
+        Column(Modifier.padding(start = 16.dp)) {
+            ToggleRow("Shaded relief", null, elevation) { elevation = it }
+            ToggleRow("Contour lines", null, elevation) { elevation = it }
+        }
+
+        Section("Areas")
         val wanted = cells.filterValues { it.first > 0 }
         val pending = wanted.count { it.value.first > it.value.second }
         Text(if (wanted.isEmpty()) "No offline areas yet" else "${wanted.size} cells highlighted · ${mb(bytes)} on the phone",
             style = MaterialTheme.typography.bodyLarge)
-        build?.let { b ->
-            val d = runCatching { LocalDate.parse(b, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
-            Text("Map data from ${d?.format(DateTimeFormatter.ofPattern("MMM d, yyyy")) ?: b} (OpenStreetMap via Protomaps)",
-                style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-        }
         status?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 4.dp))
@@ -305,5 +336,16 @@ fun OfflineSheet(
         Button(onClick = onEdit, enabled = status == null, modifier = Modifier.padding(top = 16.dp).fillMaxWidth()) {
             Text(if (wanted.isEmpty()) "Highlight areas" else "Edit areas")
         }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, note: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyLarge)
+            note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
