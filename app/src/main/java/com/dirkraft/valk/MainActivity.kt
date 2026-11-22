@@ -355,7 +355,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     quakes = quakeStyle, onQuakes = vm::setQuakeStyle,
                     onOffline = { showLayers = false; showOffline = true },
                     offlineSummary = offlineCells.count { it.value.first > 0 }.let { n ->
-                        if (n == 0) "Choose areas to keep in full detail" else "$n cells · ${com.dirkraft.valk.data.OfflineWorker.mb(offlineBytes)}" +
+                        if (n == 0) "None yet" else "$n cells · ${com.dirkraft.valk.data.OfflineWorker.mb(offlineBytes)}" +
                             if (offlineProgress?.running == true) " · downloading" else ""
                     },
                     quakeStatus = listOfNotNull(

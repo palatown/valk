@@ -4,6 +4,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DownloadForOffline
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -41,7 +49,17 @@ fun LayersSheet(
     quakeStatus: String,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        Text("Map layers", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Map layers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            FilledTonalButton(onClick = onOffline, contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
+                Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text("Offline maps", style = MaterialTheme.typography.labelLarge)
+                    Text(offlineSummary, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
 
         Section("Base map")
         for (b in BaseMap.entries) {
@@ -55,17 +73,6 @@ fun LayersSheet(
                     Text(b.note, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 }
             }
-        }
-
-        Row(
-            Modifier.fillMaxWidth().clickable(onClick = onOffline).padding(vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Offline maps", style = MaterialTheme.typography.bodyLarge)
-                Text(offlineSummary, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-            }
-            Text("›", style = MaterialTheme.typography.titleLarge, color = Color.Gray)
         }
 
         Section("Your tracks and routes")
