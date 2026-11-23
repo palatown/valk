@@ -83,6 +83,8 @@ class OfflineStore private constructor(val file: File) {
         } catch (e: android.database.SQLException) { /* already there */ }
         // Image tiles of raster maps (USGS). An empty blob marks a tile the server doesn't have.
         db.execSQL("CREATE TABLE IF NOT EXISTS raster (src TEXT, z INTEGER, x INTEGER, y INTEGER, data BLOB, PRIMARY KEY (src, z, x, y)) WITHOUT ROWID")
+        // When each was last used, for the cache (tiles no area needs any more stay until it's full).
+        try { db.execSQL("ALTER TABLE raster ADD COLUMN used INTEGER NOT NULL DEFAULT 0") } catch (e: android.database.SQLException) { /* already there */ }
         for ((k, v) in listOf("name" to "valk offline", "format" to "pbf", "minzoom" to "${Cell.MIN_ZOOM}", "maxzoom" to "${Cell.MAX_ZOOM}",
             "bounds" to "-180,-85.0511,180,85.0511", "attribution" to "© OpenStreetMap contributors, Protomaps")) {
             db.execSQL("INSERT OR IGNORE INTO metadata (name, value) VALUES (?, ?)", arrayOf(k, v))
@@ -159,11 +161,8 @@ class OfflineStore private constructor(val file: File) {
                 val target = if (l in on) minOf(w, cap(l)) else 0
                 val have = haves.getValue(l)[k] ?: 0
                 if (have <= target) continue
-                for (z in max(target + 1, Cell.Z)..have) when (l) {
-                    OfflineLayer.VECTOR -> { deleteDescendants(k, z); vectorRemoved = true }
-                    OfflineLayer.USGS -> deleteRaster(l.id, k, z)
-                    OfflineLayer.DEM -> dem.deleteBlock(k, z)
-                }
+                // Elevation and USGS tiles stay as cache (see MapCache), going when it needs room.
+                if (l == OfflineLayer.VECTOR) for (z in max(target + 1, Cell.Z)..have) { deleteDescendants(k, z); vectorRemoved = true }
                 db.execSQL("UPDATE cells SET ${l.column} = ? WHERE cell = ?", arrayOf(target, k))
             }
             db.execSQL("DELETE FROM cells WHERE want = 0 AND " + OfflineLayer.entries.joinToString(" AND ") { "${it.column} = 0" })
@@ -171,7 +170,6 @@ class OfflineStore private constructor(val file: File) {
             val needed = HashSet<Long>()
             for ((k, w) in want) if (w > 0) needed.addAll(Cell.ancestors(k, w))
             val vectorNeeded = if (OfflineLayer.VECTOR in on) needed else emptySet()
-            val usgsNeeded = if (OfflineLayer.USGS in on) needed else emptySet()
             for (z in Cell.MIN_ZOOM until Cell.Z) {
                 val n = 1 shl z
                 db.rawQuery("SELECT tile_column, tile_row FROM map WHERE zoom_level = ?", arrayOf("$z")).use { c ->
@@ -183,29 +181,41 @@ class OfflineStore private constructor(val file: File) {
                     for ((x, row) in gone) db.execSQL("DELETE FROM map WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?", arrayOf(z, x, row))
                     if (gone.isNotEmpty()) vectorRemoved = true
                 }
-                db.rawQuery("SELECT x, y FROM raster WHERE src = ? AND z = ?", arrayOf(OfflineLayer.USGS.id, "$z")).use { c ->
-                    val gone = ArrayList<Pair<Int, Int>>()
-                    while (c.moveToNext()) if (PmTiles.zxyToId(z, c.getInt(0), c.getInt(1)) !in usgsNeeded) gone.add(c.getInt(0) to c.getInt(1))
-                    for ((x, y) in gone) db.execSQL("DELETE FROM raster WHERE src = ? AND z = ? AND x = ? AND y = ?", arrayOf(OfflineLayer.USGS.id, z, x, y))
-                }
             }
             if (vectorRemoved) db.execSQL("DELETE FROM images WHERE tile_id NOT IN (SELECT DISTINCT tile_id FROM map)")
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }
 
-    private fun deleteRaster(src: String, k: Int, z: Int) {
-        val s = z - Cell.Z
-        val x0 = Cell.x(k) shl s; val y0 = Cell.y(k) shl s; val w = 1 shl s
-        db.execSQL("DELETE FROM raster WHERE src = ? AND z = ? AND x BETWEEN ? AND ? AND y BETWEEN ? AND ?",
-            arrayOf(src, z, x0, x0 + w - 1, y0, y0 + w - 1))
+    /** A raster tile row, for the cache. */
+    class RasterEntry(val z: Int, val x: Int, val y: Int, val size: Long, val time: Long)
+
+    fun rasterEntries(src: String): List<RasterEntry> =
+        db.rawQuery("SELECT z, x, y, length(data), used FROM raster WHERE src = ?", arrayOf(src)).use { c ->
+            buildList { while (c.moveToNext()) add(RasterEntry(c.getInt(0), c.getInt(1), c.getInt(2), c.getLong(3), c.getLong(4))) }
+        }
+
+    fun deleteRasters(src: String, tiles: List<Triple<Int, Int, Int>>) {
+        if (tiles.isEmpty()) return
+        db.beginTransaction()
+        try {
+            for ((z, x, y) in tiles) db.execSQL("DELETE FROM raster WHERE src = ? AND z = ? AND x = ? AND y = ?", arrayOf(src, z, x, y))
+            db.setTransactionSuccessful()
+        } finally { db.endTransaction() }
     }
+
+    /** Marks a raster tile used now; once per run per tile is enough. */
+    fun touchRaster(src: String, z: Int, x: Int, y: Int) {
+        if (touched.add("$src/$z/$x/$y")) db.execSQL("UPDATE raster SET used = ? WHERE src = ? AND z = ? AND x = ? AND y = ?",
+            arrayOf<Any>(System.currentTimeMillis(), src, z, x, y))
+    }
+    private val touched = java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
     fun hasRaster(src: String, z: Int, x: Int, y: Int): Boolean =
         db.rawQuery("SELECT 1 FROM raster WHERE src = ? AND z = ? AND x = ? AND y = ?", arrayOf(src, "$z", "$x", "$y")).use { it.moveToFirst() }
 
     fun putRaster(src: String, z: Int, x: Int, y: Int, data: ByteArray) =
-        db.execSQL("INSERT OR REPLACE INTO raster (src, z, x, y, data) VALUES (?, ?, ?, ?, ?)", arrayOf<Any>(src, z, x, y, data))
+        db.execSQL("INSERT OR REPLACE INTO raster (src, z, x, y, data, used) VALUES (?, ?, ?, ?, ?, ?)", arrayOf<Any>(src, z, x, y, data, System.currentTimeMillis()))
 
     /** A stored raster tile's bytes; null if not stored or the server had none. */
     fun raster(src: String, z: Int, x: Int, y: Int): ByteArray? =
@@ -281,7 +291,7 @@ class OfflineStore private constructor(val file: File) {
         fun interceptor(context: android.content.Context) = okhttp3.Interceptor { chain ->
             val req = chain.request()
             Usgs.parse(req.url.toString())?.let { (z, x, y) ->
-                val t = try { get(context).raster(OfflineLayer.USGS.id, z, x, y) } catch (e: Exception) { null }
+                val t = try { get(context).run { raster(OfflineLayer.USGS.id, z, x, y)?.also { touchRaster(OfflineLayer.USGS.id, z, x, y) } } } catch (e: Exception) { null }
                 return@Interceptor if (t == null) chain.proceed(req)
                 else okhttp3.Response.Builder().request(req).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
                     .body(okhttp3.ResponseBody.Companion.run { t.toResponseBody(null) }).build()

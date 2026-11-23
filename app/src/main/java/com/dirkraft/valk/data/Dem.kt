@@ -44,7 +44,7 @@ class Dem private constructor(private val root: File, private val context: Conte
     private fun file(z: Int, x: Int, y: Int): File? {
         val key = "$z/$x/$y"
         val file = File(root, "$key.png")
-        if (file.exists()) return file
+        if (file.exists()) { touch(key, file); return file }
         // One download per tile, however many map threads want it at once.
         synchronized(locks.computeIfAbsent(key) { Any() }) {
             return if (file.exists() || download(z, x, y, file)) file else null
@@ -168,13 +168,34 @@ class Dem private constructor(private val root: File, private val context: Conte
         return file(z, x, y)?.length() ?: -1
     }
 
-    /** Deletes cell [cell]'s block of tiles at zoom [z] (z at or above the cell zoom). */
-    fun deleteBlock(cell: Int, z: Int) {
-        val s = z - Cell.Z
-        val x0 = Cell.x(cell) shl s; val y0 = Cell.y(cell) shl s; val w = 1 shl s
-        for (x in x0 until x0 + w) for (y in y0 until y0 + w) File(root, "$z/$x/$y.png").delete()
-        synchronized(memory) { memory.keys.removeAll { it.startsWith("$z/") } }
+    /** Called with the bytes of each tile downloaded, so the cache can trim as browsing adds up. */
+    @Volatile var onGrow: ((Long) -> Unit)? = null
+
+    /** A stored tile, for the cache: its age is when it was last used. */
+    class Tile(val z: Int, val x: Int, val y: Int, val size: Long, val time: Long)
+
+    /** Every tile on the phone. */
+    fun tiles(): Sequence<Tile> = (root.listFiles() ?: emptyArray()).asSequence().flatMap { zd ->
+        val z = zd.name.toIntOrNull() ?: return@flatMap emptySequence()
+        (zd.listFiles() ?: emptyArray()).asSequence().flatMap { xd ->
+            val x = xd.name.toIntOrNull() ?: return@flatMap emptySequence()
+            (xd.listFiles() ?: emptyArray()).asSequence().mapNotNull { f ->
+                val y = f.name.removeSuffix(".png").toIntOrNull() ?: return@mapNotNull null
+                Tile(z, x, y, f.length(), f.lastModified())
+            }
+        }
     }
+
+    fun delete(z: Int, x: Int, y: Int) {
+        File(root, "$z/$x/$y.png").delete()
+        synchronized(memory) { memory.remove("$z/$x/$y") }
+    }
+
+    /** Marks a tile used now (once per run is enough to keep it off the cache's oldest end). */
+    private fun touch(key: String, file: File) {
+        if (touched.add(key)) file.setLastModified(System.currentTimeMillis())
+    }
+    private val touched = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     /** Size of tile z/x/y: on the phone if it's here, else as the server reports it; null if unknown. */
     fun size(z: Int, x: Int, y: Int): Long? {
@@ -187,8 +208,6 @@ class Dem private constructor(private val root: File, private val context: Conte
         } catch (e: Exception) { null }
     }
 
-    /** Bytes of elevation data stored on the phone. */
-    fun diskBytes(): Long = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     private fun download(z: Int, x: Int, y: Int, file: File): Boolean = try {
         val c = URL("$URL/$z/$x/$y.png").openConnection() as HttpURLConnection
@@ -199,7 +218,8 @@ class Dem private constructor(private val root: File, private val context: Conte
                 file.parentFile!!.mkdirs()
                 val part = File(file.path + ".${Thread.currentThread().id}.part")
                 c.inputStream.use { i -> part.outputStream().use { i.copyTo(it) } }
-                part.renameTo(file)
+                touched.add("$z/$x/$y")
+                part.renameTo(file).also { if (it) onGrow?.invoke(file.length()) }
             }
         } finally { c.disconnect() }
     } catch (e: Exception) {

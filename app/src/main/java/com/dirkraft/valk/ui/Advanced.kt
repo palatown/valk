@@ -14,6 +14,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
+import com.dirkraft.valk.data.MapCache
+import com.dirkraft.valk.data.OfflineWorker.Companion.mb
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -85,9 +91,27 @@ object ZoomCaps {
 
 /** App settings, opened from the Library sheet. */
 @Composable
-fun SettingsSheet(advanced: Boolean, onAdvanced: (Boolean) -> Unit) {
+fun SettingsSheet(
+    advanced: Boolean, onAdvanced: (Boolean) -> Unit,
+    /** Map cache size limit and what it holds now (null: measuring). */
+    cacheLimit: Long, cacheUsed: Long?, onCacheLimit: (Long) -> Unit, onClearCache: () -> Unit,
+) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
         Text("Settings", style = MaterialTheme.typography.titleMedium)
+
+        Section("Map cache")
+        Text("Map tiles kept from browsing, and ones your offline areas no longer need. They make the map quicker " +
+            "and often work without signal; the oldest go when it's full. Offline areas don't count toward it.",
+            style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for (b in MapCache.LIMITS) FilterChip(selected = b == cacheLimit, onClick = { onCacheLimit(b) }, label = { Text(MapCache.label(b)) })
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (cacheUsed == null) "Measuring…" else "Using ${mb(cacheUsed)} of ${MapCache.label(cacheLimit)}",
+                style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = onClearCache) { Text("Clear cache") }
+        }
+
         Section("Advanced")
         Row(
             Modifier.fillMaxWidth().clickable { onAdvanced(!advanced) }.padding(top = 8.dp),

@@ -299,7 +299,7 @@ fun OfflineSheet(
         }
         // Turning a layer off deletes its tiles, so ask first.
         var confirmOff by remember { mutableStateOf<Pair<OfflineLayer, String>?>(null) }
-        fun keep(l: OfflineLayer, label: String, on: Boolean) = if (on) onKeep(l, true) else confirmOff = l to label
+        fun keep(l: OfflineLayer, label: String, on: Boolean) = if (on || l != OfflineLayer.VECTOR) onKeep(l, on) else confirmOff = l to label
 
         Section("Base map")
         for (m in BaseMap.entries) {
@@ -333,11 +333,10 @@ fun OfflineSheet(
         }
         if (elevation) {
             // Elevation is by far the biggest layer, so it gets its own limit.
-            var lowerTo by remember { mutableStateOf<Int?>(null) }
             Text("Most detailed zoom", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (z in 10..Cell.MAX_ZOOM) FilterChip(
-                    selected = z == demMax, onClick = { if (z < demMax) lowerTo = z else onDemMax(z) },
+                    selected = z == demMax, onClick = { onDemMax(z) },
                     label = { Text("$z") },
                 )
             }
@@ -346,15 +345,6 @@ fun OfflineSheet(
                 ". Areas highlighted at a lower zoom stay lower. " +
                 "Zoomed in further, relief and contours load more detail with signal, and are enlarged from this zoom without.",
                 style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-            lowerTo?.let { z ->
-                AlertDialog(
-                    onDismissRequest = { lowerTo = null },
-                    title = { Text("Keep elevation only to zoom $z?") },
-                    text = { Text("Downloaded elevation tiles past zoom $z will be deleted from the phone.") },
-                    confirmButton = { TextButton(onClick = { onDemMax(z); lowerTo = null }) { Text("Delete") } },
-                    dismissButton = { TextButton(onClick = { lowerTo = null }) { Text("Cancel") } },
-                )
-            }
         }
 
         confirmOff?.let { (l, label) ->
@@ -369,7 +359,7 @@ fun OfflineSheet(
 
         Section("Areas")
         val wanted = cells.filterValues { it.first > 0 }
-        Text(if (wanted.isEmpty()) "No offline areas yet" else "${wanted.size} cells highlighted · ${mb(bytes)} on the phone",
+        Text(if (wanted.isEmpty()) "No offline areas yet" else "${wanted.size} cells highlighted · ${mb(bytes)} downloaded",
             style = MaterialTheme.typography.bodyLarge)
         build?.let { b ->
             val d = runCatching { LocalDate.parse(b, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()

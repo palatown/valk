@@ -329,7 +329,10 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
 
         if (showSettings) {
             MapSheet(onDismiss = { showSettings = false }) {
-                SettingsSheet(advanced, vm::setAdvanced)
+                val cacheLimit by vm.offline.cacheLimit.collectAsStateWithLifecycle()
+                val cacheUsed by vm.offline.cacheUsed.collectAsStateWithLifecycle()
+                LaunchedEffect(Unit) { vm.offline.measureCache() }
+                SettingsSheet(advanced, vm::setAdvanced, cacheLimit, cacheUsed, vm.offline::setCacheLimit, vm.offline::clearCache)
             }
         }
 

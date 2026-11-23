@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import com.dirkraft.valk.data.Cell
 import com.dirkraft.valk.data.Dem
+import com.dirkraft.valk.data.MapCache
 import com.dirkraft.valk.data.OfflineLayer
 import com.dirkraft.valk.data.TileLayerFetcher
 import com.dirkraft.valk.data.TileSizes
@@ -55,8 +56,13 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
     /** One-off work on the store the user should know about (moving the old Washington file in). */
     val status = MutableStateFlow<String?>(null)
     val wifiOnly = MutableStateFlow(prefs.getBoolean("offlineWifiOnly", true))
-    /** Bytes the offline tiles take on the phone. */
+    /** Bytes the offline areas take on the phone (cache not included). */
     val bytes = MutableStateFlow(store.bytesOnDisk())
+    /** Map tiles kept beyond the offline areas, within a size the user picks (see [MapCache]). */
+    private val cache = MapCache.get(app).also { it.limit = prefs.getLong("cacheLimit", MapCache.DEFAULT_LIMIT) }
+    val cacheLimit = MutableStateFlow(cache.limit)
+    /** Bytes the cache takes now; null until measured. */
+    val cacheUsed = MutableStateFlow<Long?>(null)
     /** Which Protomaps build (YYYYMMDD) the newest downloads came from. */
     val build = MutableStateFlow(store.meta("build"))
 
@@ -85,7 +91,7 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
         }
     }
 
-    /** Keeps elevation offline only up to zoom [z]; lowering it deletes the more detailed tiles. */
+    /** Keeps elevation offline only up to zoom [z]; more detailed tiles already here become cache. */
     fun setDemMax(z: Int) {
         val lower = z < demMax.value
         demMax.value = z
@@ -144,10 +150,21 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
         pending.value = store.layers().flatMap { l ->
             if (l == OfflineLayer.VECTOR) cells.value.filterValues { it.first > it.second }.keys else f.pending(l).keys
         }.toSet().size
-        bytes.value = store.bytesOnDisk()
-        // Elevation tiles are files (including any seen while browsing); counting them walks the folder.
-        scope.launch(Dispatchers.IO) { bytes.value = store.bytesOnDisk() + dem.diskBytes() }
+        // Splitting offline data from cache walks the elevation folder, and trims while at it.
+        scope.launch(Dispatchers.IO) { measured(cache.trim()) }
     }
+
+    private fun measured(u: MapCache.Usage) { bytes.value = u.offline; cacheUsed.value = u.cache }
+
+    fun setCacheLimit(b: Long) {
+        cacheLimit.value = b; prefs.edit().putLong("cacheLimit", b).apply()
+        scope.launch(Dispatchers.IO) { cache.limit = b; measured(cache.trim()) }
+    }
+
+    fun clearCache() { scope.launch(Dispatchers.IO) { measured(cache.clear()) } }
+
+    /** Re-measures the cache (for Settings). */
+    fun measureCache() { scope.launch(Dispatchers.IO) { measured(cache.trim()) } }
 
     private fun updateEstimate() {
         estimateJob?.cancel()
