@@ -26,9 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +82,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import com.dirkraft.valk.ui.AboutSheet
 import com.dirkraft.valk.ui.SettingsSheet
+import com.dirkraft.valk.ui.MapSheet
 import com.dirkraft.valk.ui.ZoomCaps
 import com.dirkraft.valk.ui.InUse
 import com.dirkraft.valk.ui.LayersSheet
@@ -171,10 +170,6 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     // Zoom limits are advanced settings: hidden, they're not in effect.
     val zoomCaps = if (advanced) savedCaps else emptyMap()
     var showSettings by remember { mutableStateOf(false) }
-    val sheetState = rememberModalBottomSheetState()
-    // Sheets that change the map live stop at under half the screen, so the map stays in view.
-    val previewSheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val previewMax = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.45f).dp
     val scope = rememberCoroutineScope()
 
     val visible by vm.visible.collectAsStateWithLifecycle()
@@ -321,56 +316,48 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             }
         }
         } // not editing offline areas
-    }
 
-    selected?.let { sel ->
-        if (renaming) RenameDialog(sel.name, onRename = { vm.rename(sel, it); renaming = false }, onDismiss = { renaming = false })
-        if (moving) FolderPickerDialog(folders, sel.folder, onPick = { vm.move(sel, it); moving = false }, onDismiss = { moving = false })
-    }
-
-    if (showAbout) {
-        ModalBottomSheet(onDismissRequest = { showAbout = false }) {
-            AboutSheet(
-                InUse(baseMap, relief, contourStyle.on, quakeStyle.on, precipStyle.product != null, precipStyle.product?.past == true),
-                onOpen = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) },
-            )
+        // Menus sit over the map without covering or blocking the rest of it.
+        if (showAbout) {
+            MapSheet(onDismiss = { showAbout = false }) {
+                AboutSheet(
+                    InUse(baseMap, relief, contourStyle.on, quakeStyle.on, precipStyle.product != null, precipStyle.product?.past == true),
+                    onOpen = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) },
+                )
+            }
         }
-    }
 
-    if (showSettings) {
-        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
-            SettingsSheet(advanced, vm::setAdvanced)
+        if (showSettings) {
+            MapSheet(onDismiss = { showSettings = false }) {
+                SettingsSheet(advanced, vm::setAdvanced)
+            }
         }
-    }
 
-    if (showOffline) {
-        ModalBottomSheet(onDismissRequest = { showOffline = false }) {
-            OfflineSheet(
-                offlineCells, offlineBytes, offlineBuild, offlineStatus, offlineProgress, offlineWifi,
-                onWifiOnly = vm.offline::setWifiOnly,
-                onEdit = { showOffline = false; vm.select(null); vm.closePoint(); vm.offline.edit() },
-                onDownload = vm.offline::download,
-                onPause = vm.offline::pause,
-                onLayers = { showOffline = false; showLayers = true },
-                kept = offlineLayers, onKeep = vm.offline::setLayer, pending = offlinePending,
-                estimate = offlineSaved, demMax = offlineDemMax, onDemMax = vm.offline::setDemMax,
-            )
-            LaunchedEffect(offlineLayers, offlineDemMax, offlineCells) { vm.offline.estimateSaved() }
+        if (showOffline) {
+            MapSheet(onDismiss = { showOffline = false }) {
+                OfflineSheet(
+                    offlineCells, offlineBytes, offlineBuild, offlineStatus, offlineProgress, offlineWifi,
+                    onWifiOnly = vm.offline::setWifiOnly,
+                    onEdit = { showOffline = false; vm.select(null); vm.closePoint(); vm.offline.edit() },
+                    onDownload = vm.offline::download,
+                    onPause = vm.offline::pause,
+                    onLayers = { showOffline = false; showLayers = true },
+                    kept = offlineLayers, onKeep = vm.offline::setLayer, pending = offlinePending,
+                    estimate = offlineSaved, demMax = offlineDemMax, onDemMax = vm.offline::setDemMax,
+                )
+                LaunchedEffect(offlineLayers, offlineDemMax, offlineCells) { vm.offline.estimateSaved() }
+            }
         }
-    }
 
-    if (showPrecip) {
-        LaunchedEffect(Unit) { vm.refreshPrecip(days = true) }
-        ModalBottomSheet(onDismissRequest = { showPrecip = false }, scrimColor = Color.Transparent, sheetState = previewSheet) {
-            Box(Modifier.heightIn(max = previewMax)) {
+        if (showPrecip) {
+            LaunchedEffect(Unit) { vm.refreshPrecip(days = true) }
+            MapSheet(onDismiss = { showPrecip = false }) {
                 PrecipSheet(precipStyle, vm::setPrecipStyle, precipMetas, precipLegend, precipError)
             }
         }
-    }
 
-    if (showLayers) {
-        ModalBottomSheet(onDismissRequest = { showLayers = false }, scrimColor = Color.Transparent, sheetState = previewSheet) {
-            Box(Modifier.heightIn(max = previewMax)) {
+        if (showLayers) {
+            MapSheet(onDismiss = { showLayers = false }) {
                 LayersSheet(
                     baseMap = baseMap, onBaseMap = vm::setBaseMap,
                     lineWidth = lineWidth, onLineWidth = vm::setLineWidth,
@@ -391,32 +378,38 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 )
             }
         }
-    }
 
-    if (showFolders) {
-        ModalBottomSheet(onDismissRequest = { showFolders = false }, sheetState = sheetState) {
-            FolderSheet(
-                folders = folders,
-                hidden = hidden,
-                status = status,
-                lastResult = lastResult,
-                syncFolder = syncTree?.let { vm.syncTreeName() },
-                onImport = { pickImport.launch(null) },
-                onAbout = { showFolders = false; showAbout = true },
-                onSettings = { showFolders = false; showSettings = true },
-                onPickSync = { pickSync.launch(null) },
-                onSyncNow = vm::syncNow,
-                onStopSync = vm::stopSync,
-                onToggle = vm::setFolderVisible,
-                onItem = { item ->
-                    if (!vm.isFolderVisible(item.folder)) vm.setFolderVisible(item.folder, true)
-                    vm.select(item.path)
-                    map?.let { flyTo(it, item) }
-                    scope.launch { sheetState.hide() }.invokeOnCompletion { showFolders = false }
-                },
-            )
+        if (showFolders) {
+            MapSheet(onDismiss = { showFolders = false }) {
+                FolderSheet(
+                    folders = folders,
+                    hidden = hidden,
+                    status = status,
+                    lastResult = lastResult,
+                    syncFolder = syncTree?.let { vm.syncTreeName() },
+                    onImport = { pickImport.launch(null) },
+                    onAbout = { showFolders = false; showAbout = true },
+                    onSettings = { showFolders = false; showSettings = true },
+                    onPickSync = { pickSync.launch(null) },
+                    onSyncNow = vm::syncNow,
+                    onStopSync = vm::stopSync,
+                    onToggle = vm::setFolderVisible,
+                    onItem = { item ->
+                        if (!vm.isFolderVisible(item.folder)) vm.setFolderVisible(item.folder, true)
+                        vm.select(item.path)
+                        map?.let { flyTo(it, item) }
+                        showFolders = false
+                    },
+                )
+            }
         }
     }
+
+    selected?.let { sel ->
+        if (renaming) RenameDialog(sel.name, onRename = { vm.rename(sel, it); renaming = false }, onDismiss = { renaming = false })
+        if (moving) FolderPickerDialog(folders, sel.folder, onPick = { vm.move(sel, it); moving = false }, onDismiss = { moving = false })
+    }
+
 
     LaunchedEffect(mapView) {
         mapView.getMapAsync { m ->
