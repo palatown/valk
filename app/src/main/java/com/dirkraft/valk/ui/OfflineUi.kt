@@ -247,7 +247,7 @@ private fun EstimateLines(e: OfflineEstimate?, empty: String) {
         else -> "Total ${mb(e.total)} · ${mb(e.download ?: 0)} to download · ${mb(e.free)} free"
     }, style = MaterialTheme.typography.bodyMedium)
     e?.parts?.takeIf { it.size > 1 }?.forEach { p ->
-        val name = when (p.layer) { OfflineLayer.VECTOR -> "Streets & trails"; OfflineLayer.USGS -> "USGS Topo"; OfflineLayer.DEM -> "Elevation" }
+        val name = when (p.layer) { OfflineLayer.VECTOR -> "OpenStreetMap"; OfflineLayer.USGS -> "USGS Topo"; OfflineLayer.DEM -> "Elevation" }
         val ap = if (p.approx) "~" else ""
         Text("$name: $ap${mb(p.total)} · $ap${mb(p.download)} to download", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
     }
@@ -363,7 +363,7 @@ fun OfflineSheet(
             style = MaterialTheme.typography.bodyLarge)
         build?.let { b ->
             val d = runCatching { LocalDate.parse(b, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
-            Text("Streets & trails data from ${d?.format(DateTimeFormatter.ofPattern("MMM d, yyyy")) ?: b} (OpenStreetMap via Protomaps)",
+            Text("OpenStreetMap data from ${d?.format(DateTimeFormatter.ofPattern("MMM d, yyyy")) ?: b} (via Protomaps)",
                 style = MaterialTheme.typography.bodySmall, color = Color.Gray)
         }
         if (wanted.isNotEmpty()) {

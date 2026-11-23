@@ -24,7 +24,7 @@ class DataSource(val name: String, val what: String, val credit: String, val url
 /** What's on the map now, so About can split sources into in use and available. */
 data class InUse(val baseMap: BaseMap, val relief: Boolean, val contours: Boolean, val quakes: Boolean, val precip: Boolean, val pastPrecip: Boolean)
 
-private val STREETS = DataSource("Streets & trails base map", "Roads, trails, places, water. Offline file on the phone; fonts and icons fetched once",
+private val STREETS = DataSource("OpenStreetMap base map", "Roads, trails, places, water. Offline file on the phone; fonts and icons fetched once",
     "© OpenStreetMap contributors, map style and build by Protomaps", "https://protomaps.com")
 private val USGS = DataSource("USGS Topo base map", "US topographic map tiles",
     "U.S. Geological Survey, The National Map (public domain)", "https://www.usgs.gov/programs/national-geospatial-program/national-map")

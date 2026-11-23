@@ -14,7 +14,7 @@ import java.io.File
 /** The map under the user's tracks. */
 enum class BaseMap(val id: String, val label: String, val note: String) {
     // Notes are shown in both the Map layers and Offline maps sheets.
-    VECTOR("vector", "Streets & trails", "Roads, trails and places from OpenStreetMap. Whole world built in, more detail offline"),
+    VECTOR("vector", "OpenStreetMap", "Roads, trails and places, drawn on the phone (Protomaps). Whole world built in, more detail offline"),
     USGS("usgs", "USGS Topo", "Classic US topo maps: contours, trails, public land"),
     OPENTOPO("opentopo", "OpenTopoMap", "Topo maps with contours and relief, worldwide");
 

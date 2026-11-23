@@ -117,7 +117,7 @@ class OfflineStore private constructor(val file: File) {
         } finally { db.endTransaction() }
     }
 
-    /** Which layers are kept offline (Streets & trails unless changed). */
+    /** Which layers are kept offline (OpenStreetMap unless changed). */
     fun layers(): Set<OfflineLayer> =
         (meta("layers") ?: OfflineLayer.VECTOR.id).split(",").mapNotNull { OfflineLayer.of(it) }.toSet()
 

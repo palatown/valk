@@ -4,7 +4,7 @@ An open, self-hostable outdoor GPS app in the spirit of Gaia GPS. Android first 
 
 ## Map data
 
-The Streets & trails base map has two parts:
+The OpenStreetMap base map has two parts:
 
 - **The world at zooms 0-6**, built into the app as `app/src/main/assets/world.pmtiles` (45 MB, not checked in). Cut it from a Protomaps daily build:
 
