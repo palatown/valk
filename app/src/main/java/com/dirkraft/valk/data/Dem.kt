@@ -13,6 +13,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.asResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.buffer
 import okio.source
 
@@ -25,7 +26,7 @@ import okio.source
  * tiles from it through [interceptor], so each tile is downloaded once and both work offline.
  * (MapLibre still keeps its own copy in its size-capped ambient cache; it ignores no-store.)
  */
-class Dem private constructor(private val root: File) {
+class Dem private constructor(private val root: File, private val context: Context) {
     /** Heights in meters, row-major, [SIZE] x [SIZE]; null if the tile isn't available. */
     fun heights(z: Int, x: Int, y: Int): FloatArray? {
         val n = 1 shl z
@@ -33,7 +34,7 @@ class Dem private constructor(private val root: File) {
         val wx = ((x % n) + n) % n
         val key = "$z/$wx/$y"
         synchronized(memory) { memory[key]?.let { return it } }
-        val file = file(z, wx, y) ?: return null
+        val file = file(z, wx, y) ?: return if (online()) null else stretched(z, wx, y)
         val h = decode(file) ?: run { file.delete(); return null }
         synchronized(memory) { memory[key] = h }
         return h
@@ -60,10 +61,77 @@ class Dem private constructor(private val root: File) {
         val m = TILE.matchEntire(req.url.toString()) ?: return@Interceptor chain.proceed(req)
         val (z, x, y) = m.destructured
         val f = file(z.toInt(), x.toInt(), y.toInt())
-            ?: throw java.io.IOException("elevation tile $z/$x/$y unavailable")
-        Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+        if (f != null) return@Interceptor Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
             .body(f.source().buffer().asResponseBody(PNG, f.length()))
             .build()
+        // Can't be had (offline, past the downloaded zoom): enlarge what's here, briefly, so the
+        // real tile is asked for again once there's a connection.
+        val h = (if (online()) null else stretched(z.toInt(), x.toInt(), y.toInt())) ?: throw java.io.IOException("elevation tile $z/$x/$y unavailable")
+        Response.Builder().request(req).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .header("Cache-Control", "max-age=60")
+            .body(encode(h).toResponseBody(PNG))
+            .build()
+    }
+
+    /**
+     * Whether there's a connection: then a failed tile is worth asking for again (MapLibre
+     * retries, contours try on the next pass) rather than standing in an enlarged one for good.
+     */
+    private fun online(): Boolean {
+        val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
+        val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+        return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    /** z/x/y from the most detailed stored tile above it, for when the tile itself can't be had; null if none is here. */
+    private fun stretched(z: Int, x: Int, y: Int): FloatArray? {
+        for (from in z - 1 downTo maxOf(0, z - 6)) {
+            val d = z - from
+            if (File(root, "$from/${x shr d}/${y shr d}.png").exists()) return enlarged(z, x, y, from)
+        }
+        return null
+    }
+
+    /**
+     * Heights for z/x/y made from its ancestor tile at zoom [from] (fetched if need be),
+     * interpolated up: what the map looks like with elevation only to [from]. Null if unavailable.
+     */
+    fun enlarged(z: Int, x: Int, y: Int, from: Int): FloatArray? {
+        if (from >= z) return heights(z, x, y)
+        val n = 1 shl z
+        if (y < 0 || y >= n) return null
+        val wx = ((x % n) + n) % n
+        val key = "$from>$z/$wx/$y"
+        synchronized(memory) { memory[key]?.let { return it } }
+        val d = z - from
+        val src = heights(from, wx shr d, y shr d) ?: return null
+        val scale = (1 shl d).toFloat()
+        val ox = (wx - ((wx shr d) shl d)) * SIZE / scale; val oy = (y - ((y shr d) shl d)) * SIZE / scale
+        val out = FloatArray(SIZE * SIZE)
+        for (j in 0 until SIZE) {
+            val sy = (oy + (j + 0.5f) / scale - 0.5f).coerceIn(0f, SIZE - 1f)
+            val y0 = sy.toInt().coerceAtMost(SIZE - 2); val ty = sy - y0
+            for (i in 0 until SIZE) {
+                val sx = (ox + (i + 0.5f) / scale - 0.5f).coerceIn(0f, SIZE - 1f)
+                val x0 = sx.toInt().coerceAtMost(SIZE - 2); val tx = sx - x0
+                val a = src[y0 * SIZE + x0] * (1 - tx) + src[y0 * SIZE + x0 + 1] * tx
+                val b = src[(y0 + 1) * SIZE + x0] * (1 - tx) + src[(y0 + 1) * SIZE + x0 + 1] * tx
+                out[j * SIZE + i] = a * (1 - ty) + b * ty
+            }
+        }
+        synchronized(memory) { memory[key] = out }
+        return out
+    }
+
+    /** Heights back to a terrarium PNG, for MapLibre's hillshade. */
+    private fun encode(h: FloatArray): ByteArray {
+        val px = IntArray(h.size) { i ->
+            val v = (h[i] + 32768f).coerceIn(0f, 65535.99f)
+            val whole = v.toInt()
+            (0xFF shl 24) or ((whole shr 8) shl 16) or ((whole and 0xFF) shl 8) or ((v - whole) * 256).toInt().coerceIn(0, 255)
+        }
+        val bmp = Bitmap.createBitmap(px, SIZE, SIZE, Bitmap.Config.ARGB_8888)
+        return java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.PNG, 100, it); bmp.recycle() }.toByteArray()
     }
 
     /**
@@ -162,7 +230,7 @@ class Dem private constructor(private val root: File) {
     companion object {
         @Volatile private var instance: Dem? = null
         fun get(context: Context): Dem = instance ?: synchronized(this) {
-            instance ?: Dem(File(context.applicationContext.filesDir, "dem")).also { instance = it }
+            instance ?: Dem(File(context.applicationContext.filesDir, "dem"), context.applicationContext).also { instance = it }
         }
 
         /** Where MapLibre fetches elevation tiles from; see [interceptor]. */

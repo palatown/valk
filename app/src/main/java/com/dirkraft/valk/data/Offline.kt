@@ -127,8 +127,20 @@ class OfflineStore private constructor(val file: File) {
     }
 
     fun markHave(layer: OfflineLayer, cells: Collection<Int>) {
-        for (k in cells) db.execSQL("UPDATE cells SET ${layer.column} = want WHERE cell = ?", arrayOf(k))
+        val cap = cap(layer)
+        for (k in cells) db.execSQL("UPDATE cells SET ${layer.column} = MIN(want, ?) WHERE cell = ?", arrayOf(cap, k))
     }
+
+    /** Most detailed elevation zoom kept offline, whatever the areas are painted at (elevation is the big one). */
+    fun demMax(): Int = meta("dem_max")?.toIntOrNull() ?: Dem.MAX_ZOOM
+
+    fun setDemMax(z: Int) = setMeta("dem_max", "$z")
+
+    /** The highest zoom [layer] is kept to, painted areas aside. */
+    fun cap(layer: OfflineLayer): Int = if (layer == OfflineLayer.DEM) demMax() else Cell.MAX_ZOOM
+
+    /** Painted zooms as [layer] keeps them. */
+    fun capped(layer: OfflineLayer, want: Map<Int, Int>): Map<Int, Int> { val c = cap(layer); return want.mapValues { minOf(it.value, c) } }
 
     /**
      * Deletes what's no longer wanted, for every layer: zooms above each cell's want (all of
@@ -144,7 +156,7 @@ class OfflineStore private constructor(val file: File) {
         db.beginTransaction()
         try {
             for ((k, w) in want) for (l in OfflineLayer.entries) {
-                val target = if (l in on) w else 0
+                val target = if (l in on) minOf(w, cap(l)) else 0
                 val have = haves.getValue(l)[k] ?: 0
                 if (have <= target) continue
                 for (z in max(target + 1, Cell.Z)..have) when (l) {

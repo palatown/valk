@@ -76,6 +76,22 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
     fun setRelief(on: Boolean) { relief.value = on; prefs.edit().putBoolean(KEY_RELIEF, on).apply() }
     fun setReliefStrength(s: Float) { reliefStrength.value = s; prefs.edit().putFloat(KEY_RELIEF_STRENGTH, s).apply() }
 
+    /** Preference: show the advanced controls (see [com.dirkraft.valk.ui.Advanced]). */
+    val advanced = MutableStateFlow(prefs.getBoolean(KEY_ADVANCED, false))
+    fun setAdvanced(on: Boolean) { advanced.value = on; prefs.edit().putBoolean(KEY_ADVANCED, on).apply() }
+
+    /**
+     * Advanced: the highest zoom each layer is drawn from (base map ids, "relief", "contours");
+     * missing means all of it. Only in effect while [advanced] is on.
+     */
+    val zoomCaps = MutableStateFlow(prefs.all.mapNotNull { (k, v) ->
+        if (k.startsWith(KEY_CAP) && v is Int) k.removePrefix(KEY_CAP) to v else null
+    }.toMap())
+    fun setZoomCap(layer: String, z: Int?) {
+        zoomCaps.value = if (z == null) zoomCaps.value - layer else zoomCaps.value + (layer to z)
+        prefs.edit().apply { if (z == null) remove(KEY_CAP + layer) else putInt(KEY_CAP + layer, z) }.apply()
+    }
+
     /** Preference: contour lines. */
     val contours = MutableStateFlow(prefs.run {
         val d = ContourStyle()
@@ -435,6 +451,8 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         private const val KEY_LINE_WIDTH = "lineWidth"
         const val DEFAULT_LINE_WIDTH = 3.5f
         private const val KEY_BASE_MAP = "baseMap"
+        private const val KEY_ADVANCED = "advanced"
+        private const val KEY_CAP = "maxZoom."
         private const val KEY_RELIEF = "relief"
         private const val KEY_RELIEF_STRENGTH = "reliefStrength"
         const val DEFAULT_RELIEF_STRENGTH = 0.35f

@@ -83,6 +83,8 @@ import androidx.compose.material.icons.filled.WaterDrop
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 import com.dirkraft.valk.ui.AboutSheet
+import com.dirkraft.valk.ui.SettingsSheet
+import com.dirkraft.valk.ui.ZoomCaps
 import com.dirkraft.valk.ui.InUse
 import com.dirkraft.valk.ui.LayersSheet
 import com.dirkraft.valk.ui.ContourLayer
@@ -164,6 +166,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val reliefStrength by vm.reliefStrength.collectAsStateWithLifecycle()
     val contourStyle by vm.contours.collectAsStateWithLifecycle()
     val contours = remember { ContourLayer(Dem.get(context)) }
+    val advanced by vm.advanced.collectAsStateWithLifecycle()
+    val savedCaps by vm.zoomCaps.collectAsStateWithLifecycle()
+    // Zoom limits are advanced settings: hidden, they're not in effect.
+    val zoomCaps = if (advanced) savedCaps else emptyMap()
+    var showSettings by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
     // Sheets that change the map live stop at under half the screen, so the map stays in view.
     val previewSheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -226,6 +233,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val offlineEstimate by vm.offline.estimate.collectAsStateWithLifecycle()
     val offlineLayers by vm.offline.layers.collectAsStateWithLifecycle()
     val offlinePending by vm.offline.pending.collectAsStateWithLifecycle()
+    val offlineDemMax by vm.offline.demMax.collectAsStateWithLifecycle()
+    val offlineSaved by vm.offline.savedEstimate.collectAsStateWithLifecycle()
     val work by remember { androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(com.dirkraft.valk.data.OfflineWorker.NAME) }
         .collectAsStateWithLifecycle(emptyList())
     val offlineProgress = work.firstOrNull()?.let { w ->
@@ -328,6 +337,12 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         }
     }
 
+    if (showSettings) {
+        ModalBottomSheet(onDismissRequest = { showSettings = false }) {
+            SettingsSheet(advanced, vm::setAdvanced)
+        }
+    }
+
     if (showOffline) {
         ModalBottomSheet(onDismissRequest = { showOffline = false }) {
             OfflineSheet(
@@ -338,7 +353,9 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 onPause = vm.offline::pause,
                 onLayers = { showOffline = false; showLayers = true },
                 kept = offlineLayers, onKeep = vm.offline::setLayer, pending = offlinePending,
+                estimate = offlineSaved, demMax = offlineDemMax, onDemMax = vm.offline::setDemMax,
             )
+            LaunchedEffect(offlineLayers, offlineDemMax, offlineCells) { vm.offline.estimateSaved() }
         }
     }
 
@@ -361,6 +378,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     reliefStrength = reliefStrength, onReliefStrength = vm::setReliefStrength,
                     contours = contourStyle, onContours = vm::setContours,
                     quakes = quakeStyle, onQuakes = vm::setQuakeStyle,
+                    zoomCaps = if (advanced) savedCaps else null, onZoomCap = vm::setZoomCap,
                     onOffline = { showLayers = false; showOffline = true },
                     offlineSummary = offlineCells.count { it.value.first > 0 }.let { n ->
                         if (n == 0) "None yet" else "$n cells · ${com.dirkraft.valk.data.OfflineWorker.mb(offlineBytes)}" +
@@ -385,6 +403,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 syncFolder = syncTree?.let { vm.syncTreeName() },
                 onImport = { pickImport.launch(null) },
                 onAbout = { showFolders = false; showAbout = true },
+                onSettings = { showFolders = false; showSettings = true },
                 onPickSync = { pickSync.launch(null) },
                 onSyncNow = vm::syncNow,
                 onStopSync = vm::stopSync,
@@ -431,15 +450,16 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         style?.let { OfflineCellsLayer.show(it, offlineDraft) }
     }
 
-    LaunchedEffect(map, baseMap, world, offlineVersion) {
+    LaunchedEffect(map, baseMap, world, offlineVersion, zoomCaps) {
         val m = map ?: return@LaunchedEffect
         val w = world ?: return@LaunchedEffect
         // Only when something that shapes the style changed: replacing it drops every source.
-        val key = listOf(m, baseMap, w, offlineVersion)
+        val caps = zoomCaps - ZoomCaps.CONTOURS
+        val key = listOf(m, baseMap, w, offlineVersion, caps)
         if (styleKey.value == key) return@LaunchedEffect
         styleKey.value = key
         style = null
-        m.setStyle(Style.Builder().fromJson(BaseMaps.styleJson(context, baseMap, w, offlineVersion))) { s ->
+        m.setStyle(Style.Builder().fromJson(BaseMaps.styleJson(context, baseMap, w, offlineVersion, caps))) { s ->
             ItemsLayer.install(s)
             contours.install(s, below = BaseMaps.firstLabel(s) ?: "valk-sel-casing")
             QuakeLayer.install(s, below = "valk-sel-casing")
@@ -456,6 +476,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     LaunchedEffect(style, contourStyle) {
         style?.let { contours.apply(it, contourStyle) }
     }
+
+    LaunchedEffect(zoomCaps) { contours.setCap(zoomCaps[ZoomCaps.CONTOURS]) }
 
     LaunchedEffect(style, relief, reliefStrength) {
         style?.let { BaseMaps.setRelief(it, relief, reliefStrength) }

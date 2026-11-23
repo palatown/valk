@@ -31,16 +31,18 @@ object BaseMaps {
      * Style JSON for [base], with a shaded-relief layer drawn on the phone from
      * elevation tiles (hidden until [setRelief] shows it).
      */
-    fun styleJson(context: Context, base: BaseMap, world: File, offlineVersion: Int): String {
+    fun styleJson(context: Context, base: BaseMap, world: File, offlineVersion: Int, caps: Map<String, Int> = emptyMap()): String {
+        // Advanced zoom limits: a source's maxzoom makes MapLibre enlarge that zoom's tiles past it.
+        fun cap(key: String, max: Int) = minOf(max, caps[key] ?: max)
         val style = when (base) {
-            BaseMap.VECTOR -> vector(context, world, offlineVersion)
+            BaseMap.VECTOR -> vector(context, world, offlineVersion, cap(BaseMap.VECTOR.id, 15))
             BaseMap.USGS -> raster(
                 listOf(com.dirkraft.valk.data.Usgs.TILES), // offline areas are served from the phone
-                maxzoom = 16, attribution = "USGS The National Map",
+                maxzoom = cap(BaseMap.USGS.id, 16), attribution = "USGS The National Map",
             )
             BaseMap.OPENTOPO -> raster(
                 listOf("a", "b", "c").map { "https://$it.tile.opentopomap.org/{z}/{x}/{y}.png" },
-                maxzoom = 17, attribution = "© OpenStreetMap contributors, SRTM · style © OpenTopoMap (CC-BY-SA)",
+                maxzoom = cap(BaseMap.OPENTOPO.id, 17), attribution = "© OpenStreetMap contributors, SRTM · style © OpenTopoMap (CC-BY-SA)",
             )
         }
 
@@ -48,7 +50,7 @@ object BaseMaps {
         style.getJSONObject("sources").put("valk-dem", JSONObject()
             .put("type", "raster-dem")
             .put("tiles", JSONArray().put(com.dirkraft.valk.data.Dem.TILES))
-            .put("encoding", "terrarium").put("tileSize", 256).put("maxzoom", 15)
+            .put("encoding", "terrarium").put("tileSize", 256).put("maxzoom", cap(ZoomCaps.RELIEF, 15))
             .put("attribution", "Terrain: Mapzen, AWS Open Data"))
         val relief = JSONObject()
             .put("id", RELIEF_LAYER).put("type", "hillshade").put("source", "valk-dem")
@@ -79,7 +81,7 @@ object BaseMaps {
      * past that) and again on top from the offline areas (7-15). Where an area is downloaded
      * its full-detail layers cover the world's; elsewhere the world map shows through.
      */
-    private fun vector(context: Context, world: File, offlineVersion: Int): JSONObject {
+    private fun vector(context: Context, world: File, offlineVersion: Int, maxzoom: Int): JSONObject {
         val style = JSONObject(context.assets.open("style.json").bufferedReader().use { it.readText() })
         val attribution = "© OpenStreetMap contributors, Protomaps"
         style.put("sources", JSONObject()
@@ -88,7 +90,7 @@ object BaseMaps {
                 // Served by the app from its tile store; volatile keeps MapLibre from caching a second copy.
                 // The version changes when downloads land, so tiles that were empty get asked for again.
                 .put("tiles", JSONArray().put("https://${com.dirkraft.valk.data.OfflineStore.HOST}/{z}/{x}/{y}?v=$offlineVersion"))
-                .put("minzoom", 7).put("maxzoom", 15).put("volatile", true).put("attribution", attribution)))
+                .put("minzoom", 7).put("maxzoom", maxzoom).put("volatile", true).put("attribution", attribution)))
         val layers = style.getJSONArray("layers")
         // Order: world shapes, offline shapes, then all labels, so relief and overlays slipped
         // in under the labels never cover text, whichever copy the text comes from.

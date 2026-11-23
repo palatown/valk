@@ -76,6 +76,14 @@ data class ContourStyle(
 class ContourLayer(private val dem: Dem) : GeometryTileProvider {
     @Volatile private var density = 1
     @Volatile private var smoothing = 1
+    /** Advanced: the elevation zoom lines are traced from, at most (enlarged past it); null for all. */
+    @Volatile private var cap: Int? = null
+
+    fun setCap(z: Int?) {
+        if (z == cap) return
+        cap = z
+        source?.invalidateRegion(WORLD)
+    }
     private var source: CustomGeometrySource? = null
 
     fun install(style: Style, below: String?) {
@@ -148,7 +156,9 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
     private fun grid(z: Int, x: Int, y: Int, passes: Int): FloatArray? {
         val tiles = arrayOfNulls<FloatArray>(9)
         val loaded = BooleanArray(9)
-        tiles[4] = dem.heights(z, x, y) ?: return null; loaded[4] = true
+        val c = cap
+        fun heights(tx: Int, ty: Int) = if (c == null || z <= c) dem.heights(z, tx, ty) else dem.enlarged(z, tx, ty, c)
+        tiles[4] = heights(x, y) ?: return null; loaded[4] = true
         val p = passes // border width: each blur pass eats one cell
         val pw = G + 2 * p
         val g = FloatArray(pw * pw)
@@ -159,7 +169,7 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
                 val tx = px - p
                 val dx = Math.floorDiv(tx, S)
                 val t = (dy + 1) * 3 + (dx + 1)
-                if (!loaded[t]) { tiles[t] = dem.heights(z, x + dx, y + dy); loaded[t] = true }
+                if (!loaded[t]) { tiles[t] = heights(x + dx, y + dy); loaded[t] = true }
                 val tile = tiles[t]
                 g[py * pw + px] = if (tile != null) tile[Math.floorMod(ty, S) * S + Math.floorMod(tx, S)]
                     else tiles[4]!![ty.coerceIn(0, S - 1) * S + tx.coerceIn(0, S - 1)]

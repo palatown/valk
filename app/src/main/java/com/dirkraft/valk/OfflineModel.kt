@@ -18,6 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -42,6 +44,11 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
     val layers = MutableStateFlow(store.layers())
     /** Cells with something not yet downloaded, over all kept layers. */
     val pending = MutableStateFlow(0)
+    /** Most detailed elevation zoom kept offline. */
+    val demMax = MutableStateFlow(store.demMax())
+    /** Size of the saved areas, for the Offline maps menu (see [estimateSaved]). */
+    val savedEstimate = MutableStateFlow<OfflineEstimate?>(null)
+    private var savedJob: Job? = null
 
     /** cell -> (wanted zoom, downloaded zoom), as stored. */
     val cells = MutableStateFlow(store.cells())
@@ -75,6 +82,28 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
             if (!on) store.applyRemovals(dem)
             refresh()
             if (draft.value != null) updateEstimate()
+        }
+    }
+
+    /** Keeps elevation offline only up to zoom [z]; lowering it deletes the more detailed tiles. */
+    fun setDemMax(z: Int) {
+        val lower = z < demMax.value
+        demMax.value = z
+        scope.launch(Dispatchers.IO) {
+            store.setDemMax(z)
+            if (lower) store.applyRemovals(dem)
+            refresh()
+            if (draft.value != null) updateEstimate()
+        }
+    }
+
+    /** Measures the saved areas for the menu, as they'd be with the layers now kept. */
+    fun estimateSaved() {
+        savedJob?.cancel()
+        savedJob = scope.launch(Dispatchers.IO) {
+            val d = store.cells().mapValues { it.value.first }.filterValues { it > 0 }
+            if (d.isEmpty()) { savedEstimate.value = null; return@launch }
+            measure(d, savedEstimate)
         }
     }
 
@@ -125,53 +154,60 @@ class OfflineModel(private val app: Application, private val scope: CoroutineSco
         estimateJob = scope.launch(Dispatchers.IO) {
             delay(300) // while painting, wait for a pause
             val d = draft.value ?: return@launch
-            val have = cells.value
-            val free = android.os.StatFs(app.filesDir.path).availableBytes
-            val a = archive ?: try {
-                val b = ProtomapsBuilds.latest()
-                PmTiles.Archive(PmTiles.HttpSource(ProtomapsBuilds.url(b)), OfflineWorker.indexDir(app, b)).also { archive = it }
-            } catch (e: Exception) {
-                Log.w(OfflineStore.TAG, "estimate: ${e.message}")
-                estimate.value = OfflineEstimate(null, null, free, "Sizes need a connection"); return@launch
-            }
-            val on = layers.value
-            val parts = ArrayList<EstimatePart>()
-            var total = 0L; var download = 0L; var measured = 0; var shown = 0L
-            if (OfflineLayer.VECTOR in on) for ((k, want) in d) {
-                for (z in Cell.Z..want) {
-                    val key = k.toLong() * 16 + z
-                    val b = cellBytes[key] ?: run {
-                        val r = PmTiles.descendants(Cell.Z, Cell.x(k), Cell.y(k), z)
-                        a.entries(r.first, r.last + 1).sumOf { it.length.toLong() }.also { cellBytes[key] = it }
-                    }
-                    total += b
-                    if (z > (have[k]?.second ?: 0)) download += b
-                }
-                measured++
-                val now = System.currentTimeMillis()
-                if (now - shown > 500) { shown = now; estimate.value = OfflineEstimate(total, download, free, "Measuring $measured of ${d.size} cells…", parts.toList()) }
-            }
-            // Zooms 7-10: tiles bigger than a cell, shared by the cells under them; count each once.
-            if (OfflineLayer.VECTOR in on) {
-                val stored = store.storedAncestors()
-                for (id in d.flatMap { (k, want) -> Cell.ancestors(k, want) }.toSet()) {
-                    val b = cellBytes[-id - 1] ?: a.entries(id, id + 1).sumOf { it.length.toLong() }.also { cellBytes[-id - 1] = it }
-                    total += b
-                    if (id !in stored) download += b
-                }
-                parts.add(EstimatePart(OfflineLayer.VECTOR, total, download, approx = false))
-            }
-            // Elevation and USGS have no index to sum: a few tiles' sizes stand in for the rest.
-            var note: String? = null
-            for (l in listOf(OfflineLayer.USGS, OfflineLayer.DEM)) if (l in on) {
-                estimate.value = OfflineEstimate(total, download, free, "Measuring ${l.id} tile sizes…", parts.toList())
-                val e = sizes.estimate(l, d, store.haves(l))
-                if (e == null) { note = "Some sizes need a connection"; continue }
-                total += e.first; download += e.second
-                parts.add(EstimatePart(l, e.first, e.second, approx = true))
-            }
-            estimate.value = OfflineEstimate(total, download, free, note, parts)
+            measure(d, estimate)
         }
+    }
+
+    /** Sizes of painted areas [d] into [out], step by step. */
+    private suspend fun measure(d: Map<Int, Int>, out: MutableStateFlow<OfflineEstimate?>) {
+        val have = cells.value
+        val free = android.os.StatFs(app.filesDir.path).availableBytes
+        val a = archive ?: try {
+            val b = ProtomapsBuilds.latest()
+            PmTiles.Archive(PmTiles.HttpSource(ProtomapsBuilds.url(b)), OfflineWorker.indexDir(app, b)).also { archive = it }
+        } catch (e: Exception) {
+            Log.w(OfflineStore.TAG, "estimate: ${e.message}")
+            out.value = OfflineEstimate(null, null, free, "Sizes need a connection"); return
+        }
+        val on = layers.value
+        val parts = ArrayList<EstimatePart>()
+        var total = 0L; var download = 0L; var measured = 0; var shown = 0L
+        if (OfflineLayer.VECTOR in on) for ((k, want) in d) {
+            for (z in Cell.Z..want) {
+                val key = k.toLong() * 16 + z
+                val b = cellBytes[key] ?: run {
+                    val r = PmTiles.descendants(Cell.Z, Cell.x(k), Cell.y(k), z)
+                    a.entries(r.first, r.last + 1).sumOf { it.length.toLong() }.also { cellBytes[key] = it }
+                }
+                total += b
+                if (z > (have[k]?.second ?: 0)) download += b
+            }
+            measured++
+            currentCoroutineContext().ensureActive() // superseded by a newer estimate
+            val now = System.currentTimeMillis()
+            if (now - shown > 500) { shown = now; out.value = OfflineEstimate(total, download, free, "Measuring $measured of ${d.size} cells…", parts.toList()) }
+        }
+        // Zooms 7-10: tiles bigger than a cell, shared by the cells under them; count each once.
+        if (OfflineLayer.VECTOR in on) {
+            val stored = store.storedAncestors()
+            for (id in d.flatMap { (k, want) -> Cell.ancestors(k, want) }.toSet()) {
+                val b = cellBytes[-id - 1] ?: a.entries(id, id + 1).sumOf { it.length.toLong() }.also { cellBytes[-id - 1] = it }
+                total += b
+                if (id !in stored) download += b
+            }
+            parts.add(EstimatePart(OfflineLayer.VECTOR, total, download, approx = false))
+        }
+        // Elevation and USGS have no index to sum: a few tiles' sizes stand in for the rest.
+        var note: String? = null
+        for (l in listOf(OfflineLayer.USGS, OfflineLayer.DEM)) if (l in on) {
+            currentCoroutineContext().ensureActive()
+            out.value = OfflineEstimate(total, download, free, "Measuring ${l.id} tile sizes…", parts.toList())
+            val e = sizes.estimate(l, store.capped(l, d), store.haves(l))
+            if (e == null) { note = "Some sizes need a connection"; continue }
+            total += e.first; download += e.second
+            parts.add(EstimatePart(l, e.first, e.second, approx = true))
+        }
+        out.value = OfflineEstimate(total, download, free, note, parts)
     }
 
     /**

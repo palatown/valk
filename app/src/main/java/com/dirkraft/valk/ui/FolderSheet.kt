@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
@@ -50,6 +52,7 @@ fun FolderSheet(
     syncFolder: String?,
     onImport: () -> Unit,
     onAbout: () -> Unit,
+    onSettings: () -> Unit,
     onPickSync: () -> Unit,
     onSyncNow: () -> Unit,
     onStopSync: () -> Unit,
@@ -64,7 +67,6 @@ fun FolderSheet(
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Library", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             TextButton(onClick = onImport, enabled = !busy) { Text("Import…") }
-            IconButton(onClick = onAbout) { Icon(Icons.Default.Info, contentDescription = "About") }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -89,6 +91,7 @@ fun FolderSheet(
                 "Your library is empty. Import a folder of GPX files to get started; valk keeps its own copy.",
                 modifier = Modifier.padding(16.dp),
             )
+            Footer(onSettings, onAbout)
             return@Column
         }
 
@@ -102,7 +105,7 @@ fun FolderSheet(
             }
             ok
         }
-        LazyColumn(Modifier.fillMaxWidth()) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
             for (f in shown) {
                 item(key = "f:" + f.path) {
                     val open = f.path in expanded
@@ -147,6 +150,21 @@ fun FolderSheet(
                     }
                 }
             }
+        }
+        Footer(onSettings, onAbout)
+    }
+}
+
+/** Settings and About, below the library. */
+@Composable
+private fun Footer(onSettings: () -> Unit, onAbout: () -> Unit) {
+    HorizontalDivider(Modifier.padding(top = 4.dp))
+    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 4.dp, bottom = 12.dp)) {
+        TextButton(onClick = onSettings) {
+            Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Settings")
+        }
+        TextButton(onClick = onAbout) {
+            Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("About")
         }
     }
 }

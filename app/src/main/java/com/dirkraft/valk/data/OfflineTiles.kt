@@ -46,9 +46,11 @@ class TileLayerFetcher(private val store: OfflineStore, private val dem: Dem) {
     /** Cells needing [layer]: cell -> (from zoom, to zoom). */
     fun pending(layer: OfflineLayer): Map<Int, IntRange> {
         val haves = store.haves(layer)
+        val cap = store.cap(layer)
         return store.cells().mapNotNull { (k, wh) ->
             val have = haves[k] ?: 0
-            if (wh.first > have) k to (have + 1)..wh.first else null
+            val want = minOf(wh.first, cap)
+            if (want > have) k to (have + 1)..want else null
         }.toMap()
     }
 

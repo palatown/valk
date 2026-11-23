@@ -50,7 +50,7 @@ class OfflineWorker(context: Context, params: WorkerParameters) : CoroutineWorke
             val sizes = TileSizes(dem)
             val want = store.cells().mapValues { it.value.first }.filterValues { it > 0 }
             val t0 = System.currentTimeMillis()
-            for (l in rasters.keys) total += sizes.estimate(l, want, store.haves(l))?.second ?: 0
+            for (l in rasters.keys) total += sizes.estimate(l, store.capped(l, want), store.haves(l))?.second ?: 0
             Log.i(OfflineStore.TAG, "download: sizes in ${System.currentTimeMillis() - t0} ms")
             Log.i(OfflineStore.TAG, "download: vector ${plan.batches.size} batches, " +
                 rasters.entries.joinToString { "${it.key.id} ${it.value.size} cells" } + ", ~${mb(total)} sampled")

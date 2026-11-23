@@ -42,6 +42,8 @@ fun LayersSheet(
     reliefStrength: Float, onReliefStrength: (Float) -> Unit,
     contours: ContourStyle, onContours: (ContourStyle) -> Unit,
     quakes: QuakeStyle, onQuakes: (QuakeStyle) -> Unit,
+    /** Advanced zoom limits per layer; null hides them (advanced settings off). */
+    zoomCaps: Map<String, Int>?, onZoomCap: (String, Int?) -> Unit,
     onOffline: () -> Unit,
     /** One line on the offline areas, e.g. "120 cells, 600 MB". */
     offlineSummary: String,
@@ -68,10 +70,11 @@ fun LayersSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = b == baseMap, onClick = { onBaseMap(b) })
-                Column {
+                Column(Modifier.weight(1f)) {
                     Text(b.label, style = MaterialTheme.typography.bodyLarge)
                     Text(b.note, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 }
+                zoomCaps?.let { ZoomCapPicker(it[b.id], ZoomCaps.range(b.id)) { z -> onZoomCap(b.id, z) } }
             }
         }
 
@@ -94,7 +97,8 @@ fun LayersSheet(
                 Text(LayerNotes.RELIEF,
                     style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
-            Switch(checked = relief, onCheckedChange = onRelief)
+            zoomCaps?.let { ZoomCapPicker(it[ZoomCaps.RELIEF], ZoomCaps.range(ZoomCaps.RELIEF)) { z -> onZoomCap(ZoomCaps.RELIEF, z) } }
+            Switch(checked = relief, onCheckedChange = onRelief, modifier = Modifier.padding(start = 8.dp))
         }
         if (relief) {
             ValueRow("Strength", "%.2f".format(reliefStrength), reliefStrength != ValkViewModel.DEFAULT_RELIEF_STRENGTH) {
@@ -113,7 +117,8 @@ fun LayersSheet(
                 Text(LayerNotes.CONTOURS,
                     style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
-            Switch(checked = contours.on, onCheckedChange = { onContours(contours.copy(on = it)) })
+            zoomCaps?.let { ZoomCapPicker(it[ZoomCaps.CONTOURS], ZoomCaps.range(ZoomCaps.CONTOURS)) { z -> onZoomCap(ZoomCaps.CONTOURS, z) } }
+            Switch(checked = contours.on, onCheckedChange = { onContours(contours.copy(on = it)) }, modifier = Modifier.padding(start = 8.dp))
         }
         if (contours.on) {
             Text("Lines", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))

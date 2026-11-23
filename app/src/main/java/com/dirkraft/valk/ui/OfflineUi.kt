@@ -87,6 +87,7 @@ import java.time.format.DateTimeFormatter
 import kotlin.math.PI
 import kotlin.math.atan
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.ln
 import kotlin.math.sinh
 import kotlin.math.tan
@@ -224,13 +225,7 @@ fun OfflineEditor(
                     Text(ZOOM_HINTS[zoom] ?: "", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                Text(estimateLine(estimate), style = MaterialTheme.typography.bodyMedium)
-                estimate?.parts?.takeIf { it.size > 1 }?.forEach { p ->
-                    val name = when (p.layer) { OfflineLayer.VECTOR -> "Streets & trails"; OfflineLayer.USGS -> "USGS Topo"; OfflineLayer.DEM -> "Elevation" }
-                    val ap = if (p.approx) "~" else ""
-                    Text("$name: $ap${mb(p.total)} · $ap${mb(p.download)} to download", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-                }
-                estimate?.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
+                EstimateLines(estimate, "Highlight areas to see their size")
             }
         }
     }
@@ -243,10 +238,26 @@ private val ZOOM_HINTS = mapOf(
     14 to "Full detail", 15 to "Full detail, sharpest when zoomed in",
 )
 
-private fun estimateLine(e: OfflineEstimate?): String = when {
-    e == null -> "Highlight areas to see their size"
-    e.total == null -> "Size unknown · ${mb(e.free)} free"
-    else -> "Total ${mb(e.total)} · ${mb(e.download ?: 0)} to download · ${mb(e.free)} free"
+/** Total, to download and free space, then the same per layer; shared by the editor and the menu. */
+@Composable
+private fun EstimateLines(e: OfflineEstimate?, empty: String) {
+    Text(when {
+        e == null -> empty
+        e.total == null -> "Size unknown · ${mb(e.free)} free"
+        else -> "Total ${mb(e.total)} · ${mb(e.download ?: 0)} to download · ${mb(e.free)} free"
+    }, style = MaterialTheme.typography.bodyMedium)
+    e?.parts?.takeIf { it.size > 1 }?.forEach { p ->
+        val name = when (p.layer) { OfflineLayer.VECTOR -> "Streets & trails"; OfflineLayer.USGS -> "USGS Topo"; OfflineLayer.DEM -> "Elevation" }
+        val ap = if (p.approx) "~" else ""
+        Text("$name: $ap${mb(p.total)} · $ap${mb(p.download)} to download", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+    }
+    e?.note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
+}
+
+/** Roughly how far apart elevation samples are at zoom [z], mid-latitudes (256 px tiles). */
+private fun demSpacing(z: Int): String {
+    val m = 40_075_016.0 * 0.7 / (256.0 * (1 shl z))
+    return if (m >= 1000) "%.1f km".format(m / 1000) else "${m.roundToInt()} m"
 }
 
 /** Download state from the background worker, for the menu. */
@@ -271,6 +282,11 @@ fun OfflineSheet(
     onKeep: (OfflineLayer, Boolean) -> Unit,
     /** Cells with something not downloaded yet, over all kept layers. */
     pending: Int,
+    /** Size of the saved areas with the layers kept now. */
+    estimate: OfflineEstimate?,
+    /** Most detailed elevation zoom kept offline, and how to change it. */
+    demMax: Int,
+    onDemMax: (Int) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -315,6 +331,31 @@ fun OfflineSheet(
             ToggleRow("Shaded relief", LayerNotes.RELIEF, elevation, setElevation)
             ToggleRow("Contour lines", LayerNotes.CONTOURS, elevation, setElevation)
         }
+        if (elevation) {
+            // Elevation is by far the biggest layer, so it gets its own limit.
+            var lowerTo by remember { mutableStateOf<Int?>(null) }
+            Text("Most detailed zoom", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (z in 10..Cell.MAX_ZOOM) FilterChip(
+                    selected = z == demMax, onClick = { if (z < demMax) lowerTo = z else onDemMax(z) },
+                    label = { Text("$z") },
+                )
+            }
+            Text("A height about every ${demSpacing(demMax)}" +
+                (if (demMax >= 14) " (US survey data is mostly ~10 m apart, so 15 adds little over 14)" else "") +
+                ". Areas highlighted at a lower zoom stay lower. " +
+                "Zoomed in further, relief and contours load more detail with signal, and are enlarged from this zoom without.",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+            lowerTo?.let { z ->
+                AlertDialog(
+                    onDismissRequest = { lowerTo = null },
+                    title = { Text("Keep elevation only to zoom $z?") },
+                    text = { Text("Downloaded elevation tiles past zoom $z will be deleted from the phone.") },
+                    confirmButton = { TextButton(onClick = { onDemMax(z); lowerTo = null }) { Text("Delete") } },
+                    dismissButton = { TextButton(onClick = { lowerTo = null }) { Text("Cancel") } },
+                )
+            }
+        }
 
         confirmOff?.let { (l, label) ->
             AlertDialog(
@@ -334,6 +375,10 @@ fun OfflineSheet(
             val d = runCatching { LocalDate.parse(b, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
             Text("Streets & trails data from ${d?.format(DateTimeFormatter.ofPattern("MMM d, yyyy")) ?: b} (OpenStreetMap via Protomaps)",
                 style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        }
+        if (wanted.isNotEmpty()) {
+            Spacer(Modifier.size(8.dp))
+            EstimateLines(estimate, "Measuring…")
         }
         status?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
