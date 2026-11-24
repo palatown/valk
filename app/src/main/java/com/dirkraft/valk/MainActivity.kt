@@ -350,7 +350,6 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     onEdit = { showOffline = false; vm.select(null); vm.closePoint(); vm.offline.edit() },
                     onDownload = vm.offline::download,
                     onPause = vm.offline::pause,
-                    onLayers = { showOffline = false; showLayers = true },
                     kept = offlineLayers, onKeep = vm.offline::setLayer, pending = offlinePending,
                     estimate = offlineSaved, demMax = offlineDemMax, onDemMax = vm.offline::setDemMax,
                 )

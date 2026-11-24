@@ -276,7 +276,6 @@ fun OfflineSheet(
     onEdit: () -> Unit,
     onDownload: () -> Unit,
     onPause: () -> Unit,
-    onLayers: () -> Unit,
     /** Layers kept offline, and how to change that. */
     kept: Set<OfflineLayer>,
     onKeep: (OfflineLayer, Boolean) -> Unit,
@@ -289,14 +288,7 @@ fun OfflineSheet(
     onDemMax: (Int) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Offline maps", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            FilledTonalButton(onClick = onLayers, contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
-                Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Map layers", style = MaterialTheme.typography.labelLarge)
-            }
-        }
+        Text("Offline maps", style = MaterialTheme.typography.titleMedium)
         // Turning a layer off deletes its tiles, so ask first.
         var confirmOff by remember { mutableStateOf<Pair<OfflineLayer, String>?>(null) }
         fun keep(l: OfflineLayer, label: String, on: Boolean) = if (on || l != OfflineLayer.VECTOR) onKeep(l, on) else confirmOff = l to label
