@@ -50,7 +50,7 @@ data class ContourStyle(
     val color: String = COLORS[0].second,
     val opacity: Float = 0.8f,
     /** Width of the ordinary lines, dp; index lines are drawn [INDEX_WIDTH] times wider. */
-    val width: Float = 0.6f,
+    val width: Float = 0.5f,
     /** Blur passes over the elevation data before tracing: 0 = raw, more = rounder lines. */
     val smoothing: Int = 1,
 ) {

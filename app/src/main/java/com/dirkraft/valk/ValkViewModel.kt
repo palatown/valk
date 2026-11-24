@@ -101,7 +101,8 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
             labels = getBoolean("contourLabels", d.labels),
             color = getString("contourColor", d.color)!!,
             opacity = getFloat("contourOpacity", d.opacity),
-            width = getFloat("contourWidth", d.width),
+            // Widths up to 2 used to be offered; the slider now stops at 1.
+            width = getFloat("contourWidth", d.width).coerceIn(0.2f, 1f),
             smoothing = getInt("contourSmoothing", d.smoothing),
         )
     })

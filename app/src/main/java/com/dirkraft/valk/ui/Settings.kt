@@ -162,7 +162,8 @@ private fun Terrain(
             zoomCaps?.let { ZoomCapPicker(it[ZoomCaps.RELIEF], ZoomCaps.range(ZoomCaps.RELIEF)) { z -> onZoomCap(ZoomCaps.RELIEF, z) } }
             Switch(checked = relief, onCheckedChange = onRelief, modifier = Modifier.padding(start = 8.dp))
         }
-        if (relief) {
+        // Advanced; what's set still applies when hidden.
+        if (relief && zoomCaps != null) Column(Modifier.padding(top = 4.dp).fillMaxWidth().advanced().padding(horizontal = 10.dp, vertical = 4.dp)) {
             ValueRow("Strength", "%.2f".format(reliefStrength), reliefStrength != ValkViewModel.DEFAULT_RELIEF_STRENGTH) {
                 onReliefStrength(ValkViewModel.DEFAULT_RELIEF_STRENGTH)
             }
@@ -187,26 +188,26 @@ private fun Terrain(
             Chips(ContourStyle.COLORS.map { it.second }, contours.color, { c -> ContourStyle.COLORS.first { it.second == c }.first }) {
                 onContours(contours.copy(color = it))
             }
-            ValueRow("Line width", "%.1f".format(contours.width), contours.width != ContourStyle().width) {
-                onContours(contours.copy(width = ContourStyle().width))
-            }
-            Slider(
-                value = contours.width,
-                // 0.2 to 2.0 in steps of 0.1
-                onValueChange = { onContours(contours.copy(width = (it * 10).roundToInt() / 10f)) },
-                valueRange = 0.2f..2f,
-                steps = 17,
-            )
-            ValueRow("Opacity", "%.2f".format(contours.opacity), contours.opacity != ContourStyle().opacity) {
-                onContours(contours.copy(opacity = ContourStyle().opacity))
-            }
-            Slider(
-                value = contours.opacity,
-                onValueChange = { onContours(contours.copy(opacity = (it * 20).roundToInt() / 20f)) },
-                valueRange = 0.1f..1f,
-            )
             // Advanced (shown with the zoom limits); what's set here still applies when they're hidden.
             if (zoomCaps != null) Column(Modifier.padding(top = 8.dp).fillMaxWidth().advanced().padding(horizontal = 10.dp, vertical = 4.dp)) {
+                ValueRow("Line width", "%.1f".format(contours.width), contours.width != ContourStyle().width) {
+                    onContours(contours.copy(width = ContourStyle().width))
+                }
+                Slider(
+                    value = contours.width,
+                    // 0.2 to 1.0 in steps of 0.1
+                    onValueChange = { onContours(contours.copy(width = (it * 10).roundToInt() / 10f)) },
+                    valueRange = 0.2f..1f,
+                    steps = 7,
+                )
+                ValueRow("Opacity", "%.2f".format(contours.opacity), contours.opacity != ContourStyle().opacity) {
+                    onContours(contours.copy(opacity = ContourStyle().opacity))
+                }
+                Slider(
+                    value = contours.opacity,
+                    onValueChange = { onContours(contours.copy(opacity = (it * 20).roundToInt() / 20f)) },
+                    valueRange = 0.1f..1f,
+                )
                 Text("Line spacing", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
                 Text("Spacing follows the zoom; every ${ContourStyle.INDEX_EVERY}th line is labeled",
                     style = MaterialTheme.typography.bodySmall, color = Color.Gray)
