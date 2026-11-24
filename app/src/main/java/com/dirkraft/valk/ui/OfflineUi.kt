@@ -374,10 +374,6 @@ private fun Elevation(kept: Set<OfflineLayer>, demMax: Int, onDemMax: (Int) -> U
         val elevation = OfflineLayer.DEM in kept
         val setElevation = { v: Boolean -> onKeep(OfflineLayer.DEM, "elevation data", v) }
         ToggleRow("Elevation data", LayerNotes.ELEVATION, elevation, setElevation)
-        Column(Modifier.padding(start = 16.dp)) {
-            ToggleRow("Shaded relief", LayerNotes.RELIEF, elevation, setElevation)
-            ToggleRow("Contour lines", LayerNotes.CONTOURS, elevation, setElevation)
-        }
         if (elevation) {
             // Elevation is by far the biggest layer, so it gets its own limit.
             Text("Most detailed zoom", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
