@@ -119,12 +119,13 @@ fun SettingsSheet(
         ) {
             Column(Modifier.weight(1f)) {
                 Text("Show advanced settings", style = MaterialTheme.typography.bodyLarge)
-                Text("Extra controls for trying things out, around the app.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text("Extra controls for trying things out, around the app. Turn off for a cleaner experience.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
             }
             Switch(checked = advanced, onCheckedChange = onAdvanced)
         }
         Text(
-            "Advanced controls look like this. Turning this off hides them, and the map goes back to normal until it's on again.",
+            "Advanced controls look like this. Turning this off only hides them: what they're set to stays in effect. " +
+                "If the map looks less detailed than it should, turn this on and check the layers for a zoom limit you set.",
             style = MaterialTheme.typography.bodySmall, color = Advanced.color(),
             modifier = Modifier.padding(top = 12.dp).fillMaxWidth().advanced().padding(10.dp),
         )

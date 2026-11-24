@@ -171,8 +171,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val contoursShown = if (terrain) contourStyle else contourStyle.copy(on = false)
     val advanced by vm.advanced.collectAsStateWithLifecycle()
     val savedCaps by vm.zoomCaps.collectAsStateWithLifecycle()
-    // Zoom limits are advanced settings: hidden, they're not in effect.
-    val zoomCaps = if (advanced) savedCaps else emptyMap()
+    // Advanced settings keep applying when their controls are hidden.
+    val zoomCaps = savedCaps
     var showSettings by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
