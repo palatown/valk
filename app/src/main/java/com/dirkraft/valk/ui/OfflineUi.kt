@@ -289,6 +289,13 @@ fun OfflineSheet(
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
         Text("Offline maps", style = MaterialTheme.typography.titleMedium)
+        // The flow, top to bottom: which areas, what to keep of each base map, then download.
+        val wanted = cells.filterValues { it.first > 0 }
+        Text(if (wanted.isEmpty()) "No offline areas yet" else "${wanted.size} cells highlighted · ${mb(bytes)} downloaded",
+            style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 8.dp))
+        Button(onClick = onEdit, enabled = status == null, modifier = Modifier.padding(top = 8.dp).fillMaxWidth()) {
+            Text(if (wanted.isEmpty()) "Highlight areas" else "Edit areas")
+        }
         // Turning a layer off deletes its tiles, so ask first.
         var confirmOff by remember { mutableStateOf<Pair<OfflineLayer, String>?>(null) }
         fun keep(l: OfflineLayer, label: String, on: Boolean) = if (on || l != OfflineLayer.VECTOR) onKeep(l, on) else confirmOff = l to label
@@ -327,17 +334,14 @@ fun OfflineSheet(
             )
         }
 
-        Section("Areas")
-        val wanted = cells.filterValues { it.first > 0 }
-        Text(if (wanted.isEmpty()) "No offline areas yet" else "${wanted.size} cells highlighted · ${mb(bytes)} downloaded",
-            style = MaterialTheme.typography.bodyLarge)
+        Section("Download")
         build?.let { b ->
             val d = runCatching { LocalDate.parse(b, DateTimeFormatter.BASIC_ISO_DATE) }.getOrNull()
             Text("OpenStreetMap data from ${d?.format(DateTimeFormatter.ofPattern("MMM d, yyyy")) ?: b} (via Protomaps)",
                 style = MaterialTheme.typography.bodySmall, color = Color.Gray)
         }
         if (wanted.isNotEmpty()) {
-            Spacer(Modifier.size(8.dp))
+            Spacer(Modifier.size(4.dp))
             EstimateLines(estimate, "Measuring…")
         }
         status?.let {
@@ -361,9 +365,6 @@ fun OfflineSheet(
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Download on Wi-Fi only", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Switch(checked = wifiOnly, onCheckedChange = onWifiOnly)
-        }
-        Button(onClick = onEdit, enabled = status == null, modifier = Modifier.padding(top = 16.dp).fillMaxWidth()) {
-            Text(if (wanted.isEmpty()) "Highlight areas" else "Edit areas")
         }
     }
 }
