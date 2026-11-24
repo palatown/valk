@@ -98,7 +98,6 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         ContourStyle(
             on = getBoolean("contours", d.on),
             density = getInt("contourDensity", d.density),
-            labels = getBoolean("contourLabels", d.labels),
             color = getString("contourColor", d.color)!!,
             opacity = getFloat("contourOpacity", d.opacity),
             width = getFloat("contourWidth", d.width),
@@ -109,7 +108,7 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
     fun setContours(s: ContourStyle) {
         contours.value = s
         prefs.edit().putBoolean("contours", s.on).putInt("contourDensity", s.density)
-            .putBoolean("contourLabels", s.labels)
+            .remove("contourLabels")
             .putString("contourColor", s.color).putFloat("contourOpacity", s.opacity).putFloat("contourWidth", s.width).putInt("contourSmoothing", s.smoothing).apply()
     }
 
