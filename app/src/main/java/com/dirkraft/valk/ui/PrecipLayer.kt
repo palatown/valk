@@ -148,14 +148,35 @@ fun PrecipSheet(
 }
 
 /** NOAA's color key, wettest last, without the "nothing" and "missing" entries. */
+/** The legend's classes, driest first, with short labels and their swatches. */
+@Composable
+private fun rememberLegend(entries: List<LegendEntry>) = remember(entries) {
+    entries.filter { e -> val l = e.label.lowercase(); !l.startsWith("missing") && !l.startsWith("less than") && l != "0" }
+        .reversed()
+        .map { it.label.replace(" (inches)", "").replace("Greater than or equal to ", "≥").replace(" to ", "–").replace(".00", "") to
+            BitmapFactory.decodeByteArray(it.png, 0, it.png.size)?.asImageBitmap() }
+}
+
+/** The legend on the map, under the precipitation chip: a column of swatches, wettest at the bottom. */
+@Composable
+fun MapLegend(entries: List<LegendEntry>, modifier: Modifier = Modifier) {
+    val shown = rememberLegend(entries)
+    if (shown.isEmpty()) return
+    androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), tonalElevation = 3.dp,
+        shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), modifier = modifier) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text("Inches", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            for ((label, img) in shown) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (img != null) Image(img, null, Modifier.size(width = 18.dp, height = 11.dp))
+                Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 6.dp))
+            }
+        }
+    }
+}
+
 @Composable
 private fun Legend(entries: List<LegendEntry>) {
-    val shown = remember(entries) {
-        entries.filter { e -> val l = e.label.lowercase(); !l.startsWith("missing") && !l.startsWith("less than") && l != "0" }
-            .reversed()
-            .map { it.label.replace(" (inches)", "").replace("Greater than or equal to ", "≥").replace(" to ", "–").replace(".00", "") to
-                BitmapFactory.decodeByteArray(it.png, 0, it.png.size)?.asImageBitmap() }
-    }
+    val shown = rememberLegend(entries)
     Text("Inches", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((label, img) in shown) Column(horizontalAlignment = Alignment.CenterHorizontally) {

@@ -83,6 +83,7 @@ import kotlinx.coroutines.delay
 import com.dirkraft.valk.ui.AboutSheet
 import com.dirkraft.valk.ui.SettingsSheet
 import com.dirkraft.valk.ui.MapSheet
+import com.dirkraft.valk.ui.MapLegend
 import com.dirkraft.valk.ui.ZoomCaps
 import com.dirkraft.valk.ui.InUse
 import com.dirkraft.valk.ui.LayersSheet
@@ -311,14 +312,17 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         }
         // What precipitation map is showing, so its colors aren't a mystery; tap for the menu.
         precipStyle.product?.let { p ->
-            Surface(
-                onClick = { closeMenus(); showPrecip = true }, shape = RoundedCornerShape(50), tonalElevation = 3.dp, shadowElevation = 4.dp,
-                modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp),
-            ) {
-                Text(
-                    precipBadge(p, precipMetas[p]),
-                    style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+            Column(Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Surface(
+                    onClick = { closeMenus(); showPrecip = true }, shape = RoundedCornerShape(50), tonalElevation = 3.dp, shadowElevation = 4.dp,
+                ) {
+                    Text(
+                        precipBadge(p, precipMetas[p]),
+                        style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
+                // The colors' meaning, right where they are.
+                MapLegend(precipLegend)
             }
         }
         } // not editing offline areas
