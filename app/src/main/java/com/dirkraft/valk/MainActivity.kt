@@ -152,6 +152,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     var showFolders by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showLayers by remember { mutableStateOf(false) }
+    var layersPage by remember { mutableStateOf(0) }
     var showPrecip by remember { mutableStateOf(false) }
     val precipStyle by vm.precipStyle.collectAsStateWithLifecycle()
     val precipMetas by vm.precipMetas.collectAsStateWithLifecycle()
@@ -378,6 +379,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                         quakeFeed?.let { "USGS: ${it.quakes.size} quakes, updated ${agoShort(it.fetched)}" } ?: "USGS real-time feed. Needs signal",
                         quakeError,
                     ).joinToString(". "),
+                    page = layersPage, onPage = { layersPage = it },
                 )
             }
         }

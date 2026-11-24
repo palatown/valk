@@ -26,6 +26,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,6 +42,7 @@ import com.dirkraft.valk.ValkViewModel
 import kotlin.math.roundToInt
 
 /** Base map and overlays, opened from its own map button. Changes apply immediately. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun LayersSheet(
     baseMap: BaseMap, onBaseMap: (BaseMap) -> Unit,
@@ -49,9 +58,14 @@ fun LayersSheet(
     offlineSummary: String,
     /** Where the shown quakes came from and when, or why they couldn't be updated. */
     quakeStatus: String,
+    /** Which page is showing (see [LayerPages]); kept by the caller so the sheet reopens there. */
+    page: Int, onPage: (Int) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val pager = rememberPagerState(initialPage = page) { LayerPages.entries.size }
+    LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect(onPage) }
+    val scope = rememberCoroutineScope()
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Map layers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             FilledTonalButton(onClick = onOffline, contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
                 Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -62,8 +76,44 @@ fun LayersSheet(
                 }
             }
         }
+        // Pages rather than more buttons over the map: both stay one tap (or a swipe) away while the map stays usable.
+        PrimaryTabRow(selectedTabIndex = pager.currentPage, modifier = Modifier.padding(top = 8.dp), containerColor = Color.Transparent) {
+            for (pg in LayerPages.entries) Tab(
+                selected = pager.currentPage == pg.ordinal,
+                onClick = { scope.launch { pager.animateScrollToPage(pg.ordinal) } },
+                text = {
+                    // A dot says something on that page is showing on the map.
+                    val on = pg == LayerPages.SCIENCE && quakes.on
+                    Text(if (on) "${pg.label} •" else pg.label)
+                },
+            )
+        }
+        HorizontalPager(pager, verticalAlignment = Alignment.Top) { pg ->
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
+                when (LayerPages.entries[pg]) {
+                    LayerPages.MAP -> MapPage(baseMap, onBaseMap, lineWidth, onLineWidth, relief, onRelief, reliefStrength, onReliefStrength,
+                        contours, onContours, zoomCaps, onZoomCap)
+                    LayerPages.SCIENCE -> SciencePage(quakes, onQuakes, quakeStatus)
+                }
+            }
+        }
+    }
+}
 
-        Section("Base map")
+/** The layers sheet's pages. */
+enum class LayerPages(val label: String) { MAP("Map"), SCIENCE("Scientific") }
+
+@Composable
+private fun MapPage(
+    baseMap: BaseMap, onBaseMap: (BaseMap) -> Unit,
+    lineWidth: Float, onLineWidth: (Float) -> Unit,
+    relief: Boolean, onRelief: (Boolean) -> Unit,
+    reliefStrength: Float, onReliefStrength: (Float) -> Unit,
+    contours: ContourStyle, onContours: (ContourStyle) -> Unit,
+    zoomCaps: Map<String, Int>?, onZoomCap: (String, Int?) -> Unit,
+) {
+        Text("Base map", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(top = 12.dp))
         for (b in BaseMap.entries) {
             Row(
                 Modifier.fillMaxWidth().clickable { onBaseMap(b) }.padding(vertical = 2.dp),
@@ -158,7 +208,12 @@ fun LayersSheet(
                 valueRange = 0.1f..1f,
             )
         }
+}
 
+@Composable
+private fun SciencePage(quakes: QuakeStyle, onQuakes: (QuakeStyle) -> Unit, quakeStatus: String) {
+        Text("Data drawn over whichever map is showing.",
+            style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(top = 12.dp))
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Earthquakes", style = MaterialTheme.typography.bodyLarge)
@@ -178,7 +233,6 @@ fun LayersSheet(
             Text("Size shows magnitude. Dark red: past hour; red: past day; orange: past week; yellow: older.",
                 style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(top = 6.dp))
         }
-    }
 }
 
 @Composable
