@@ -183,16 +183,6 @@ private fun Terrain(
             Switch(checked = contours.on, onCheckedChange = { onContours(contours.copy(on = it)) }, modifier = Modifier.padding(start = 8.dp))
         }
         if (contours.on) {
-            Text("Lines", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-            Text("Spacing follows the zoom; every ${ContourStyle.INDEX_EVERY}th line is labeled",
-                style = MaterialTheme.typography.bodySmall, color = Color.Gray)
-            Chips(ContourStyle.DENSITY.map { it.first }, contours.density, { d -> ContourStyle.DENSITY.first { it.first == d }.second }) {
-                onContours(contours.copy(density = it))
-            }
-            Text("Smoothing", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-            Chips(ContourStyle.SMOOTHING.map { it.first }, contours.smoothing, { s -> ContourStyle.SMOOTHING.first { it.first == s }.second }) {
-                onContours(contours.copy(smoothing = it))
-            }
             Text("Color", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             Chips(ContourStyle.COLORS.map { it.second }, contours.color, { c -> ContourStyle.COLORS.first { it.second == c }.first }) {
                 onContours(contours.copy(color = it))
@@ -207,10 +197,6 @@ private fun Terrain(
                 valueRange = 0.2f..2f,
                 steps = 17,
             )
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Elevation labels", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                Switch(checked = contours.labels, onCheckedChange = { onContours(contours.copy(labels = it)) })
-            }
             ValueRow("Opacity", "%.2f".format(contours.opacity), contours.opacity != ContourStyle().opacity) {
                 onContours(contours.copy(opacity = ContourStyle().opacity))
             }
@@ -219,6 +205,23 @@ private fun Terrain(
                 onValueChange = { onContours(contours.copy(opacity = (it * 20).roundToInt() / 20f)) },
                 valueRange = 0.1f..1f,
             )
+            // Advanced (shown with the zoom limits); what's set here still applies when they're hidden.
+            if (zoomCaps != null) Column(Modifier.padding(top = 8.dp).fillMaxWidth().advanced().padding(horizontal = 10.dp, vertical = 4.dp)) {
+                Text("Line spacing", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                Text("Spacing follows the zoom; every ${ContourStyle.INDEX_EVERY}th line is labeled",
+                    style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Chips(ContourStyle.DENSITY.map { it.first }, contours.density, { d -> ContourStyle.DENSITY.first { it.first == d }.second }) {
+                    onContours(contours.copy(density = it))
+                }
+                Text("Smoothing", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+                Chips(ContourStyle.SMOOTHING.map { it.first }, contours.smoothing, { sm -> ContourStyle.SMOOTHING.first { it.first == sm }.second }) {
+                    onContours(contours.copy(smoothing = it))
+                }
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Elevation labels", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    Switch(checked = contours.labels, onCheckedChange = { onContours(contours.copy(labels = it)) })
+                }
+            }
         }
 }
 
