@@ -166,6 +166,9 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val reliefStrength by vm.reliefStrength.collectAsStateWithLifecycle()
     val contourStyle by vm.contours.collectAsStateWithLifecycle()
     val contours = remember { ContourLayer(Dem.get(context)) }
+    val terrain = baseMap == BaseMap.VECTOR
+    val reliefShown = relief && terrain
+    val contoursShown = if (terrain) contourStyle else contourStyle.copy(on = false)
     val advanced by vm.advanced.collectAsStateWithLifecycle()
     val savedCaps by vm.zoomCaps.collectAsStateWithLifecycle()
     // Zoom limits are advanced settings: hidden, they're not in effect.
@@ -322,7 +325,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         if (showAbout) {
             MapSheet(onDismiss = { showAbout = false }) {
                 AboutSheet(
-                    InUse(baseMap, relief, contourStyle.on, quakeStyle.on, precipStyle.product != null, precipStyle.product?.past == true),
+                    InUse(baseMap, reliefShown, contoursShown.on, quakeStyle.on, precipStyle.product != null, precipStyle.product?.past == true),
                     onOpen = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) },
                 )
             }
@@ -471,14 +474,14 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         if (style != null && m != null) worldCover.update(m, offlineCells, force = true)
     }
 
-    LaunchedEffect(style, contourStyle) {
-        style?.let { contours.apply(it, contourStyle) }
+    LaunchedEffect(style, contoursShown) {
+        style?.let { contours.apply(it, contoursShown) }
     }
 
     LaunchedEffect(zoomCaps) { contours.setCap(zoomCaps[ZoomCaps.CONTOURS]) }
 
-    LaunchedEffect(style, relief, reliefStrength) {
-        style?.let { BaseMaps.setRelief(it, relief, reliefStrength) }
+    LaunchedEffect(style, reliefShown, reliefStrength) {
+        style?.let { BaseMaps.setRelief(it, reliefShown, reliefStrength) }
     }
 
     LaunchedEffect(style, visible) {

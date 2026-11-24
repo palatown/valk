@@ -319,32 +319,10 @@ fun OfflineSheet(
                         color = MaterialTheme.colorScheme.error)
                 }
             }
-        }
-
-        // Relief and contours are both drawn from elevation data, so they go together.
-        Section("Elevation")
-        Text(LayerNotes.TOGETHER, style = MaterialTheme.typography.bodySmall, color = Color.Gray, modifier = Modifier.padding(top = 4.dp))
-        val elevation = OfflineLayer.DEM in kept
-        val setElevation = { v: Boolean -> keep(OfflineLayer.DEM, "elevation data", v) }
-        ToggleRow("Elevation data", LayerNotes.ELEVATION, elevation, setElevation)
-        Column(Modifier.padding(start = 16.dp)) {
-            ToggleRow("Shaded relief", LayerNotes.RELIEF, elevation, setElevation)
-            ToggleRow("Contour lines", LayerNotes.CONTOURS, elevation, setElevation)
-        }
-        if (elevation) {
-            // Elevation is by far the biggest layer, so it gets its own limit.
-            Text("Most detailed zoom", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (z in 10..Cell.MAX_ZOOM) FilterChip(
-                    selected = z == demMax, onClick = { onDemMax(z) },
-                    label = { Text("$z") },
-                )
+            // Relief and contours are only drawn over OpenStreetMap, so their data sits under it.
+            if (m == BaseMap.VECTOR && on) Column(Modifier.padding(start = 48.dp, bottom = 8.dp)) {
+                Elevation(kept, demMax, onDemMax) { l, label, v -> keep(l, label, v) }
             }
-            Text("A height about every ${demSpacing(demMax)}" +
-                (if (demMax >= 14) " (US survey data is mostly ~10 m apart, so 15 adds little over 14)" else "") +
-                ". Areas highlighted at a lower zoom stay lower. " +
-                "Zoomed in further, relief and contours load more detail with signal, and are enlarged from this zoom without.",
-                style = MaterialTheme.typography.bodySmall, color = Color.Gray)
         }
 
         confirmOff?.let { (l, label) ->
@@ -352,7 +330,7 @@ fun OfflineSheet(
                 onDismissRequest = { confirmOff = null },
                 title = { Text("Stop keeping $label offline?") },
                 text = { Text("Its downloaded tiles for your areas will be deleted from the phone. You can download them again later.") },
-                confirmButton = { TextButton(onClick = { onKeep(l, false); confirmOff = null }) { Text("Delete") } },
+                confirmButton = { TextButton(onClick = { onKeep(l, false); if (l == OfflineLayer.VECTOR) onKeep(OfflineLayer.DEM, false); confirmOff = null }) { Text("Delete") } },
                 dismissButton = { TextButton(onClick = { confirmOff = null }) { Text("Cancel") } },
             )
         }
@@ -396,6 +374,34 @@ fun OfflineSheet(
             Text(if (wanted.isEmpty()) "Highlight areas" else "Edit areas")
         }
     }
+}
+
+/** Elevation kept offline (for relief and contours), shown under OpenStreetMap. */
+@Composable
+private fun Elevation(kept: Set<OfflineLayer>, demMax: Int, onDemMax: (Int) -> Unit, onKeep: (OfflineLayer, String, Boolean) -> Unit) {
+        val elevation = OfflineLayer.DEM in kept
+        val setElevation = { v: Boolean -> onKeep(OfflineLayer.DEM, "elevation data", v) }
+        ToggleRow("Elevation data", LayerNotes.ELEVATION, elevation, setElevation)
+        Column(Modifier.padding(start = 16.dp)) {
+            ToggleRow("Shaded relief", LayerNotes.RELIEF, elevation, setElevation)
+            ToggleRow("Contour lines", LayerNotes.CONTOURS, elevation, setElevation)
+        }
+        if (elevation) {
+            // Elevation is by far the biggest layer, so it gets its own limit.
+            Text("Most detailed zoom", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (z in 10..Cell.MAX_ZOOM) FilterChip(
+                    selected = z == demMax, onClick = { onDemMax(z) },
+                    label = { Text("$z") },
+                )
+            }
+            Text("A height about every ${demSpacing(demMax)}" +
+                (if (demMax >= 14) " (US survey data is mostly ~10 m apart, so 15 adds little over 14)" else "") +
+                ". Areas highlighted at a lower zoom stay lower. " +
+                "Zoomed in further, relief and contours load more detail with signal, and are enlarged from this zoom without.",
+                style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+        }
+
 }
 
 @Composable

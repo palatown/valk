@@ -65,19 +65,9 @@ fun LayersSheet(
     LaunchedEffect(pager) { snapshotFlow { pager.currentPage }.collect(onPage) }
     val scope = rememberCoroutineScope()
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Map layers", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            FilledTonalButton(onClick = onOffline, contentPadding = PaddingValues(start = 12.dp, end = 16.dp)) {
-                Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text("Offline maps", style = MaterialTheme.typography.labelLarge)
-                    Text(offlineSummary, style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        }
         // Pages rather than more buttons over the map: both stay one tap (or a swipe) away while the map stays usable.
-        PrimaryTabRow(selectedTabIndex = pager.currentPage, modifier = Modifier.padding(top = 8.dp), containerColor = Color.Transparent) {
+        // The tabs are the sheet's title.
+        PrimaryTabRow(selectedTabIndex = pager.currentPage, containerColor = Color.Transparent) {
             for (pg in LayerPages.entries) Tab(
                 selected = pager.currentPage == pg.ordinal,
                 onClick = { scope.launch { pager.animateScrollToPage(pg.ordinal) } },
@@ -92,7 +82,7 @@ fun LayersSheet(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
                 when (LayerPages.entries[pg]) {
                     LayerPages.MAP -> MapPage(baseMap, onBaseMap, lineWidth, onLineWidth, relief, onRelief, reliefStrength, onReliefStrength,
-                        contours, onContours, zoomCaps, onZoomCap)
+                        contours, onContours, zoomCaps, onZoomCap, onOffline, offlineSummary)
                     LayerPages.SCIENCE -> SciencePage(quakes, onQuakes, quakeStatus)
                 }
             }
@@ -101,7 +91,7 @@ fun LayersSheet(
 }
 
 /** The layers sheet's pages. */
-enum class LayerPages(val label: String) { MAP("Map"), SCIENCE("Scientific") }
+enum class LayerPages(val label: String) { MAP("Map layers"), SCIENCE("Scientific") }
 
 @Composable
 private fun MapPage(
@@ -111,6 +101,7 @@ private fun MapPage(
     reliefStrength: Float, onReliefStrength: (Float) -> Unit,
     contours: ContourStyle, onContours: (ContourStyle) -> Unit,
     zoomCaps: Map<String, Int>?, onZoomCap: (String, Int?) -> Unit,
+    onOffline: () -> Unit, offlineSummary: String,
 ) {
         Text("Base map", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(top = 12.dp))
@@ -126,6 +117,9 @@ private fun MapPage(
                 }
                 zoomCaps?.let { ZoomCapPicker(it[b.id], ZoomCaps.range(b.id)) { z -> onZoomCap(b.id, z) } }
             }
+            if (b == BaseMap.VECTOR && baseMap == BaseMap.VECTOR) Column(Modifier.padding(start = 48.dp, bottom = 8.dp)) {
+                Terrain(relief, onRelief, reliefStrength, onReliefStrength, contours, onContours, zoomCaps, onZoomCap)
+            }
         }
 
         Section("Your tracks and routes")
@@ -140,7 +134,25 @@ private fun MapPage(
             steps = 9,
         )
 
-        Section("Overlays")
+        HorizontalDivider(Modifier.padding(top = 16.dp))
+        FilledTonalButton(onClick = onOffline, modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 16.dp, top = 8.dp, bottom = 8.dp)) {
+            Icon(Icons.Default.DownloadForOffline, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text("Offline maps", style = MaterialTheme.typography.labelLarge)
+            Spacer(Modifier.weight(1f))
+            Text(offlineSummary, style = MaterialTheme.typography.labelMedium)
+        }
+}
+
+/** Relief and contours, drawn on the phone from elevation data; only OpenStreetMap needs them. */
+@Composable
+private fun Terrain(
+    relief: Boolean, onRelief: (Boolean) -> Unit,
+    reliefStrength: Float, onReliefStrength: (Float) -> Unit,
+    contours: ContourStyle, onContours: (ContourStyle) -> Unit,
+    zoomCaps: Map<String, Int>?, onZoomCap: (String, Int?) -> Unit,
+) {
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Shaded relief", style = MaterialTheme.typography.bodyLarge)
