@@ -207,6 +207,10 @@ private fun Terrain(
                 valueRange = 0.2f..2f,
                 steps = 17,
             )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Elevation labels", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Switch(checked = contours.labels, onCheckedChange = { onContours(contours.copy(labels = it)) })
+            }
             ValueRow("Opacity", "%.2f".format(contours.opacity), contours.opacity != ContourStyle().opacity) {
                 onContours(contours.copy(opacity = ContourStyle().opacity))
             }

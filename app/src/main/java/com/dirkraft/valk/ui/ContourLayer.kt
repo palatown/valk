@@ -46,6 +46,7 @@ data class ContourStyle(
     val on: Boolean = true,
     /** How many lines for the zoom: an index into [DENSITY]; the interval follows the zoom. */
     val density: Int = 1,
+    val labels: Boolean = true,
     val color: String = COLORS[0].second,
     val opacity: Float = 0.8f,
     /** Width of the ordinary lines, dp; index lines are drawn [INDEX_WIDTH] times wider. */
@@ -111,7 +112,7 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
         style.getLayerAs<LineLayer>(MINOR)?.setProperties(vis, lineColor(s.color), lineOpacity(s.opacity * 0.85f), lineWidth(s.width))
         style.getLayerAs<LineLayer>(INDEX)?.setProperties(vis, lineColor(s.color), lineOpacity(s.opacity), lineWidth(s.width * ContourStyle.INDEX_WIDTH))
         style.getLayerAs<SymbolLayer>(LABELS)?.setProperties(
-            visibility(if (s.on) Property.VISIBLE else Property.NONE),
+            visibility(if (s.on && s.labels) Property.VISIBLE else Property.NONE),
             textColor(s.color), textOpacity(s.opacity),
         )
     }
