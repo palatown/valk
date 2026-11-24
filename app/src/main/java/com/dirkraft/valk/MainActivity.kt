@@ -220,6 +220,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
 
     // Offline areas: the menu, the highlighter, and background download progress.
     var showOffline by remember { mutableStateOf(false) }
+    // One menu at a time: opening one replaces whatever is up.
+    fun closeMenus() { showFolders = false; showAbout = false; showLayers = false; showPrecip = false; showSettings = false; showOffline = false }
     var offlineVersion by remember { mutableStateOf(0) }
     val offlineCells by vm.offline.cells.collectAsStateWithLifecycle()
     val worldCover = remember { com.dirkraft.valk.ui.WorldCover() }
@@ -262,9 +264,9 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 onSave = {
                     if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
                         askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    vm.offline.save(); showOffline = true
+                    vm.offline.save(); closeMenus(); showOffline = true
                 },
-                onCancel = { vm.offline.cancel(); showOffline = true },
+                onCancel = { vm.offline.cancel(); closeMenus(); showOffline = true },
             )
         } else {
 
@@ -303,14 +305,14 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FloatingActionButton(onClick = { showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
-            FloatingActionButton(onClick = { showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
-            FloatingActionButton(onClick = { showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
+            FloatingActionButton(onClick = { closeMenus(); showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
+            FloatingActionButton(onClick = { closeMenus(); showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
+            FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
         }
         // What precipitation map is showing, so its colors aren't a mystery; tap for the menu.
         precipStyle.product?.let { p ->
             Surface(
-                onClick = { showPrecip = true }, shape = RoundedCornerShape(50), tonalElevation = 3.dp, shadowElevation = 4.dp,
+                onClick = { closeMenus(); showPrecip = true }, shape = RoundedCornerShape(50), tonalElevation = 3.dp, shadowElevation = 4.dp,
                 modifier = Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp),
             ) {
                 Text(
