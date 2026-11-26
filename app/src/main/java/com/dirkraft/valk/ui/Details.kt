@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import com.dirkraft.valk.FolderNode
 import com.dirkraft.valk.data.Quake
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -222,7 +223,7 @@ fun RenameDialog(name: String, onRename: (String) -> Unit, onDismiss: () -> Unit
 
 /** Pick a folder to move an item into, or make a new one. */
 @Composable
-fun FolderPickerDialog(folders: List<FolderNode>, current: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+fun FolderPickerDialog(folders: List<FolderNode>, current: String, last: String?, onPick: (String) -> Unit, onDismiss: () -> Unit) {
     var newFolder by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
     AlertDialog(
@@ -232,6 +233,22 @@ fun FolderPickerDialog(folders: List<FolderNode>, current: String, onPick: (Stri
             Column {
                 val nf = newFolder
                 if (nf == null) {
+                    // The last folder used, above the tree: filing a batch usually goes to one place.
+                    val recent = last?.takeIf { l -> l != current && folders.any { it.path == l } }
+                    if (recent != null) {
+                        Text("Last used", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onPick(recent) }
+                                .padding(top = 10.dp, bottom = 10.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Default.Folder, null, Modifier.size(20.dp), tint = FOLDER_TINT)
+                            Spacer(Modifier.width(8.dp))
+                            // The whole path: out of the tree, the name alone may not say which one.
+                            Text(recent, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp))
+                    }
                     LazyColumn(Modifier.heightIn(max = 360.dp)) {
                         items(folders, key = { it.path }) { f ->
                             val here = f.path == current

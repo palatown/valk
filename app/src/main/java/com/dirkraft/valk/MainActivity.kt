@@ -179,6 +179,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
 
     val visible by vm.visible.collectAsStateWithLifecycle()
     val folders by vm.folders.collectAsStateWithLifecycle()
+    val lastFolder by vm.lastFolder.collectAsStateWithLifecycle()
     val hidden by vm.hidden.collectAsStateWithLifecycle()
     val status by vm.status.collectAsStateWithLifecycle()
     val lastResult by vm.lastResult.collectAsStateWithLifecycle()
@@ -420,7 +421,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
 
     selected?.let { sel ->
         if (renaming) RenameDialog(sel.name, onRename = { vm.rename(sel, it); renaming = false }, onDismiss = { renaming = false })
-        if (moving) FolderPickerDialog(folders, sel.folder, onPick = { vm.move(sel, it); moving = false }, onDismiss = { moving = false })
+        if (moving) FolderPickerDialog(folders, sel.folder, lastFolder, onPick = { vm.move(sel, it); moving = false }, onDismiss = { moving = false })
     }
 
 

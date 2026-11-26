@@ -377,8 +377,13 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         edit("Renaming…", item) { edits.rename(item.path, n) }
     }
 
+    /** The folder last moved into, offered first next time (filing a run of unfiled things goes to one place). */
+    val lastFolder = MutableStateFlow(prefs.getString("lastFolder", null))
+
     fun move(item: Item, folder: String) {
-        if (LibraryEdits.cleanFolder(folder) == item.folder) return
+        val clean = LibraryEdits.cleanFolder(folder)
+        lastFolder.value = clean; prefs.edit().putString("lastFolder", clean).apply()
+        if (clean == item.folder) return
         edit("Moving…", item) { edits.move(item.path, folder) }
     }
 
