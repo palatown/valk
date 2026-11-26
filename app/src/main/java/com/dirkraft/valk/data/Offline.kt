@@ -296,14 +296,19 @@ class OfflineStore private constructor(val file: File) {
                 else okhttp3.Response.Builder().request(req).protocol(okhttp3.Protocol.HTTP_1_1).code(200).message("OK")
                     .body(okhttp3.ResponseBody.Companion.run { t.toResponseBody(null) }).build()
             }
-            if (req.url.host != HOST) return@Interceptor chain.proceed(req)
-            val p = req.url.pathSegments
+            // With a tile server the map asks it directly; offline tiles still come from the phone.
+            val stream = TileServer.matches(req.url)
+            if (req.url.host != HOST && !stream) return@Interceptor chain.proceed(req)
+            val p = req.url.pathSegments.takeLast(3).map { it.substringBefore('.') }
             // Stored gzipped, as Protomaps serves them; over HTTP MapLibre expects them unzipped.
             val data = try {
                 get(context).tile(p[0].toInt(), p[1].toInt(), p[2].toInt())?.let { t ->
                     if (t.size > 2 && t[0] == 0x1f.toByte() && t[1] == 0x8b.toByte()) java.util.zip.GZIPInputStream(t.inputStream()).use { it.readBytes() } else t
                 }
             } catch (e: Exception) { null }
+            // Not stored: stream it (the version is only for MapLibre's cache, the server doesn't need it).
+            if (data == null && stream) return@Interceptor chain.proceed(
+                req.newBuilder().url(req.url.newBuilder().removeAllQueryParameters("v").build()).build())
             val b = okhttp3.Response.Builder().request(req).protocol(okhttp3.Protocol.HTTP_1_1)
             if (data == null) b.code(204).message("No Content").body(okhttp3.ResponseBody.Companion.run { ByteArray(0).toResponseBody(null) }).build()
             else b.code(200).message("OK").body(okhttp3.ResponseBody.Companion.run { data.toResponseBody(null) }).build()

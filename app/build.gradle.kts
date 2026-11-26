@@ -6,6 +6,13 @@ plugins {
 }
 
 /** The checked-out commit, "+" if there are uncommitted changes; for the About screen. */
+/**
+ * The OpenStreetMap tile server to stream from (see server/ and data/TileServer.kt), from
+ * local.properties so a private address stays out of the repo: valk.tileServer=https://host:port
+ */
+fun tileServer(): String = rootProject.file("local.properties").takeIf { it.exists() }
+    ?.readLines()?.firstOrNull { it.startsWith("valk.tileServer=") }?.substringAfter("=")?.trim()?.trimEnd('/') ?: ""
+
 fun gitDescribe(): String = try {
     fun git(vararg args: String) = ProcessBuilder("git", *args).directory(rootDir).redirectErrorStream(true)
         .start().run { inputStream.bufferedReader().readText().trim().also { waitFor() } }
@@ -26,6 +33,7 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") } // Pixel 8 + emulator
         buildConfigField("long", "BUILD_TIME", "${System.currentTimeMillis()}L")
         buildConfigField("String", "GIT_COMMIT", "\"${gitDescribe()}\"")
+        buildConfigField("String", "TILE_SERVER", "\"${tileServer()}\"")
     }
 
     buildTypes {

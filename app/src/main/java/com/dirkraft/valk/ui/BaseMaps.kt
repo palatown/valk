@@ -84,13 +84,16 @@ object BaseMaps {
     private fun vector(context: Context, world: File, offlineVersion: Int, maxzoom: Int): JSONObject {
         val style = JSONObject(context.assets.open("style.json").bufferedReader().use { it.readText() })
         val attribution = "© OpenStreetMap contributors, Protomaps"
+        // With a tile server, the detailed layers stream from it wherever nothing's stored offline;
+        // MapLibre caches what streams (within the cache size). Offline tiles are answered from the phone.
+        val server = com.dirkraft.valk.data.TileServer.tiles
         style.put("sources", JSONObject()
             .put("world", JSONObject().put("type", "vector").put("url", "pmtiles://file://${world.absolutePath}").put("attribution", attribution))
             .put("offline", JSONObject().put("type", "vector")
-                // Served by the app from its tile store; volatile keeps MapLibre from caching a second copy.
+                // Without a server it's only the tile store; volatile keeps MapLibre from caching a second copy.
                 // The version changes when downloads land, so tiles that were empty get asked for again.
-                .put("tiles", JSONArray().put("https://${com.dirkraft.valk.data.OfflineStore.HOST}/{z}/{x}/{y}?v=$offlineVersion"))
-                .put("minzoom", 7).put("maxzoom", maxzoom).put("volatile", true).put("attribution", attribution)))
+                .put("tiles", JSONArray().put((server ?: "https://${com.dirkraft.valk.data.OfflineStore.HOST}/{z}/{x}/{y}") + "?v=$offlineVersion"))
+                .put("minzoom", 7).put("maxzoom", maxzoom).put("volatile", server == null).put("attribution", attribution)))
         val layers = style.getJSONArray("layers")
         // Order: world shapes, offline shapes, then all labels, so relief and overlays slipped
         // in under the labels never cover text, whichever copy the text comes from.
