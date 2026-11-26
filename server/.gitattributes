@@ -1,0 +1,2 @@
+# Server files run on Linux: keep LF even in a Windows checkout.
+* text eol=lf
