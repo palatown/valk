@@ -1,0 +1,23 @@
+# User service: copy to ~/.config/systemd/user/, set WorkingDirectory, then
+#   systemctl --user daemon-reload && systemctl --user enable --now tiles
+# (needs `loginctl enable-linger <user>` to start at boot without a login).
+[Unit]
+Description=Protomaps tile server (rootless Docker Compose)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/path/to/server/tiles
+EnvironmentFile=/path/to/server/tiles/.env
+# Fails (and retries) until the data is in place, e.g. a USB drive that mounts late.
+ExecStartPre=/bin/sh -c '[ -z "$DATA_MOUNT" ] || /usr/bin/mountpoint -q "$DATA_MOUNT"'
+ExecStartPre=/bin/sh -c 'test -s "$TILES_DIR/planet.pmtiles"'
+ExecStart=/usr/bin/docker --context rootless compose up -d
+ExecStop=/usr/bin/docker --context rootless compose down
+Restart=on-failure
+RestartSec=60
+
+[Install]
+WantedBy=default.target
