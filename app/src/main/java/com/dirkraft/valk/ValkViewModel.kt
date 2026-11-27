@@ -309,6 +309,19 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         pushIfSet()
     }
 
+    /** GPX files opened or shared from another app; the first one added is selected. */
+    fun importFiles(uris: List<Uri>) = run("Importing…") {
+        val (added, failed) = Importer(getApplication(), library).importFiles(uris)
+        reindex()
+        lastResult.value = when {
+            added.isEmpty() -> "Couldn't import: not a GPX file?"
+            added.size == 1 -> "Added ${added[0].substringAfterLast('/').removeSuffix(".gpx")} to ${added[0].substringBeforeLast('/')}"
+            else -> "Added ${added.size} files"
+        } + if (failed > 0 && added.isNotEmpty()) " ($failed failed)" else ""
+        added.firstOrNull()?.let { select(it) }
+        pushIfSet()
+    }
+
     fun setSyncTree(uri: Uri) {
         val resolver = getApplication<Application>().contentResolver
         resolver.takePersistableUriPermission(uri, RW)

@@ -64,7 +64,45 @@ class Importer(private val context: Context, private val library: Library) {
         return Result(copied, failed)
     }
 
-    companion object { private const val TAG = "valk.Import" }
+    /**
+     * GPX files opened or shared from another app, each copied in on its own: into the folder the
+     * file names for itself (`<valk:folder>`, valk's own extension) or else Unfiled, the inbox.
+     * Never replaces a file: a name already taken gets a number. Returns the library paths added.
+     */
+    fun importFiles(uris: List<Uri>): Pair<List<String>, Int> {
+        val added = ArrayList<String>(); var failed = 0
+        for (uri in uris) try {
+            val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
+            val head = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8)
+            require("<gpx" in head) { "not a GPX file" }
+            val folder = FOLDER.find(String(bytes, Charsets.UTF_8))?.groupValues?.get(1)
+                ?.let { LibraryEdits.cleanFolder(it) }?.ifEmpty { null } ?: "Unfiled"
+            val name = LibraryEdits.cleanFolder(displayName(uri)?.removeSuffix(".gpx")?.removeSuffix(".GPX") ?: "Shared").ifEmpty { "Shared" }
+                .replace('/', '_')
+            var path = "$folder/$name.gpx"; var n = 2
+            while (library.file(path).exists()) path = "$folder/$name ($n).gpx".also { n++ }
+            val dest = library.file(path)
+            dest.parentFile!!.mkdirs()
+            val tmp = java.io.File(dest.parentFile, dest.name + ".part")
+            tmp.writeBytes(bytes)
+            check(tmp.renameTo(dest))
+            added.add(path)
+        } catch (e: Exception) {
+            failed++
+            Log.w(TAG, "import failed: $uri", e)
+        }
+        return added to failed
+    }
+
+    private fun displayName(uri: Uri): String? = try {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { if (it.moveToFirst()) it.getString(0) else null }
+    } catch (e: Exception) { null } ?: uri.lastPathSegment?.substringAfterLast('/')
+
+    companion object {
+        private const val TAG = "valk.Import"
+        private val FOLDER = Regex("""<valk:folder>([^<]+)</valk:folder>""")
+    }
 }
 
 /**
