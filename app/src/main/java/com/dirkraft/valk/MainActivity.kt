@@ -205,6 +205,12 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val lastResult by vm.lastResult.collectAsStateWithLifecycle()
     val syncTree by vm.syncTree.collectAsStateWithLifecycle()
     val selected by vm.selected.collectAsStateWithLifecycle()
+    // Something just imported: show it, once both it and the map are ready.
+    val flyToPath by vm.flyToPath.collectAsStateWithLifecycle()
+    LaunchedEffect(flyToPath, selected, map) {
+        val s = selected; val m = map
+        if (flyToPath != null && s != null && s.path == flyToPath && m != null) { flyTo(m, s); vm.flyToPath.value = null }
+    }
     val selectedPath by vm.selectedPath.collectAsStateWithLifecycle()
     val candidates by vm.candidates.collectAsStateWithLifecycle()
     val quakeStyle by vm.quakeStyle.collectAsStateWithLifecycle()
@@ -580,7 +586,9 @@ private fun flyTo(map: MapLibreMap, item: Item) {
     val update = if (item.maxLat - item.minLat < 1e-4 && item.maxLon - item.minLon < 1e-4) {
         CameraUpdateFactory.newLatLngZoom(LatLng((item.minLat + item.maxLat) / 2, (item.minLon + item.maxLon) / 2), 15.0)
     } else {
-        CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(item.maxLat, item.maxLon, item.minLat, item.minLon), 120)
+        // Fit it above the details card, which covers about the bottom half of the screen.
+        val below = (android.content.res.Resources.getSystem().displayMetrics.heightPixels * 0.55).toInt()
+        CameraUpdateFactory.newLatLngBounds(LatLngBounds.from(item.maxLat, item.maxLon, item.minLat, item.minLon), 120, 240, 120, below)
     }
     map.easeCamera(update, 800)
 }

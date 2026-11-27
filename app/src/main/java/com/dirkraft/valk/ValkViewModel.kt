@@ -309,7 +309,10 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         pushIfSet()
     }
 
-    /** GPX files opened or shared from another app; the first one added is selected. */
+    /** An item the map should fly to once it's in the library (cleared when done). */
+    val flyToPath = MutableStateFlow<String?>(null)
+
+    /** GPX files opened or shared from another app; the first one added is selected and shown. */
     fun importFiles(uris: List<Uri>) = run("Importing…") {
         val (added, failed) = Importer(getApplication(), library).importFiles(uris)
         reindex()
@@ -318,7 +321,7 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
             added.size == 1 -> "Added ${added[0].substringAfterLast('/').removeSuffix(".gpx")} to ${added[0].substringBeforeLast('/')}"
             else -> "Added ${added.size} files"
         } + if (failed > 0 && added.isNotEmpty()) " ($failed failed)" else ""
-        added.firstOrNull()?.let { select(it) }
+        added.firstOrNull()?.let { select(it); flyToPath.value = it }
         pushIfSet()
     }
 
