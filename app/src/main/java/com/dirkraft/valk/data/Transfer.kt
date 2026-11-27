@@ -65,9 +65,9 @@ class Importer(private val context: Context, private val library: Library) {
     }
 
     /**
-     * GPX files opened or shared from another app, each copied in on its own: into the folder the
-     * file names for itself (`<valk:folder>`, valk's own extension) or else Unfiled, the inbox.
-     * Never replaces a file: a name already taken gets a number. Returns the library paths added.
+     * GPX files opened or shared from another app, each copied into [SHARED] in the inbox, to be
+     * filed from there. Never replaces a file: a name already taken gets a number. Returns the
+     * library paths added.
      */
     fun importFiles(uris: List<Uri>): Pair<List<String>, Int> {
         val added = ArrayList<String>(); var failed = 0
@@ -75,8 +75,7 @@ class Importer(private val context: Context, private val library: Library) {
             val bytes = context.contentResolver.openInputStream(uri)!!.use { it.readBytes() }
             val head = String(bytes, 0, minOf(bytes.size, 4096), Charsets.UTF_8)
             require("<gpx" in head) { "not a GPX file" }
-            val folder = FOLDER.find(String(bytes, Charsets.UTF_8))?.groupValues?.get(1)
-                ?.let { LibraryEdits.cleanFolder(it) }?.ifEmpty { null } ?: "Unfiled"
+            val folder = SHARED
             val name = LibraryEdits.cleanFolder(displayName(uri)?.removeSuffix(".gpx")?.removeSuffix(".GPX") ?: "Shared").ifEmpty { "Shared" }
                 .replace('/', '_')
             var path = "$folder/$name.gpx"; var n = 2
@@ -101,7 +100,8 @@ class Importer(private val context: Context, private val library: Library) {
 
     companion object {
         private const val TAG = "valk.Import"
-        private val FOLDER = Regex("""<valk:folder>([^<]+)</valk:folder>""")
+        /** Where opened and shared files land. */
+        const val SHARED = "Unfiled/imported"
     }
 }
 
