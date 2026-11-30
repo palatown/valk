@@ -1,6 +1,30 @@
-# valk
+# <img src="docs/icon.svg" width="36" align="top" alt=""> valk
 
-An open, self-hostable outdoor GPS app in the spirit of Gaia GPS. Android first (Kotlin + Compose + MapLibre Native), web later.
+An open, self-hostable outdoor GPS app in the spirit of Gaia GPS. Android first (Kotlin + Compose + MapLibre Native),
+web later. The map is drawn on the phone from OpenStreetMap vector tiles, so it stays sharp and quick at any zoom, and
+your tracks, routes and waypoints are plain GPX files in folders you can read without valk.
+
+<p align="center"><img src="docs/demo.png" width="300" alt="The map over North Bend with hiking routes, a route's details, zooming to it, the elevation at a spot on Mount Si, switching to the USGS topo, then the NOAA precipitation forecast for today and the next three days"></p>
+
+<sub>The demo runs on an emulator with a small library of public trails drawn from OpenStreetMap, streaming tiles from
+a self-hosted tile server. Long pauses are trimmed; nothing else is sped up.</sub>
+
+## What it does
+
+- **Map:** OpenStreetMap from [Protomaps](https://protomaps.com), with shaded relief and contour lines that the phone
+  works out from elevation data. The whole world is built in down to zoom 6; closer in, tiles stream from your own
+  tile server (see `server/tiles`) or come from areas you've downloaded. USGS Topo and OpenTopoMap are there too.
+- **Offline maps:** paint the areas you want on the map and pick what to keep (OpenStreetMap, USGS Topo,
+  elevation). The phone cuts just those tiles out of the newest Protomaps build, with a size estimate up front.
+- **Your library:** tracks, routes and waypoints as GPX files in a folder tree. Show or hide folders, tap anything for
+  distance, elevation gain and loss, high and low points and notes, then rename it or move it to another folder (the
+  last folder you used is offered first). Open or share a GPX file from another app and it lands in
+  `Unfiled/imported`, with the map zoomed to it.
+- **What's here:** tap open ground for coordinates, elevation and the precipitation there.
+- **Precipitation:** NOAA's forecast by day or as totals over the next few days, and past totals.
+- **Earthquakes:** USGS's real-time feed, by age and magnitude.
+- **Sync out:** copy the library to a folder of your choosing, such as one a sync app watches.
+- **Leaving Gaia GPS:** `tools/gaia-export` exports a Gaia account into valk's folder tree.
 
 ## Map data
 

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72" width="72" height="72">
+  <!-- The launcher icon (app/src/main/res/drawable/ic_launcher_foreground.xml) on its background, cropped to a circle. -->
+  <circle cx="54" cy="54" r="36" fill="#2F4F3E"/>
+  <g transform="translate(54 54) scale(0.86) translate(-52.5 -52.5)">
+    <path fill="#F2EBDC" d="M43,47 C36,45 30,41 27,35 C31,37 34,37 37,37 C33,34 31,31 31,28 C36,32 40,35 45,39 Z"/>
+    <path fill="#C9A27A" d="M42,38 L56,38 L57,57 C64,59 71,61 75,65 C77,67 77,71 75,73 L42,73 Z"/>
+    <path fill="#3B2A1E" d="M42.5,71 L75.5,71 A2.5,2.5 0 0 1 78,73.5 L78,74.5 A2.5,2.5 0 0 1 75.5,77 L42.5,77 A2.5,2.5 0 0 1 40,74.5 L40,73.5 A2.5,2.5 0 0 1 42.5,71 Z"/>
+    <path fill="none" stroke="#7A5A3E" stroke-width="1.6" stroke-linecap="round" d="M54,44 L58,44 M55,49 L59,49 M56,54 L60,54"/>
+    <path fill="none" stroke="#7A5A3E" stroke-width="1.4" d="M42,64 L75,66"/>
+  </g>
+</svg>
