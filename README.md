@@ -25,3 +25,16 @@ cd tools/style && npm install && npm run build
 ```
 
 Fonts (Latin, Greek and Cyrillic ranges) and icons are bundled under `app/src/main/assets/fonts` and `sprites`, from https://github.com/protomaps/basemaps-assets; other scripts' glyphs load from there as needed.
+
+## License
+
+valk is released under the [MIT License](LICENSE).
+
+It bundles and uses work by others, under their own licenses:
+
+- **Map data**: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under the Open Database License, through [Protomaps](https://protomaps.com) builds. This covers the world map, offline areas, streamed tiles and the test tiles in `app/src/test/resources`.
+- **Map style** (`app/src/main/assets/style.json`): generated from [@protomaps/basemaps](https://github.com/protomaps/basemaps), BSD 3-Clause; see `app/src/main/assets/style.LICENSE.md`.
+- **Fonts** (`app/src/main/assets/fonts`): Noto Sans, SIL Open Font License 1.1; see `fonts/OFL.txt`.
+- **Icons** (`app/src/main/assets/sprites`): from [protomaps/basemaps-assets](https://github.com/protomaps/basemaps-assets), derived from Mapzen's MIT-licensed [tangrams/icons](https://github.com/tangrams/icons); see `sprites/LICENSE.md`.
+
+Layers the app loads online (USGS, NOAA, OpenTopoMap, terrain tiles from the AWS Open Data registry) aren't part of this repository; the app credits each one where it's shown.
