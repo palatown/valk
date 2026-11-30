@@ -37,4 +37,4 @@ It bundles and uses work by others, under their own licenses:
 - **Fonts** (`app/src/main/assets/fonts`): Noto Sans, SIL Open Font License 1.1; see `fonts/OFL.txt`.
 - **Icons** (`app/src/main/assets/sprites`): from [protomaps/basemaps-assets](https://github.com/protomaps/basemaps-assets), derived from Mapzen's MIT-licensed [tangrams/icons](https://github.com/tangrams/icons); see `sprites/LICENSE.md`.
 
-Layers the app loads online (USGS, NOAA, OpenTopoMap, terrain tiles from the AWS Open Data registry) aren't part of this repository; the app credits each one where it's shown.
+Layers the app loads online (USGS, NOAA, OpenTopoMap, terrain tiles from the AWS Open Data registry) aren't part of this repository; the app credits each one on its About screen.
