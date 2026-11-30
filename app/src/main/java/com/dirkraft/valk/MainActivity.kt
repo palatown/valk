@@ -139,6 +139,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         importShared(intent)
+        // Debug builds: move a running map too, smoothly (for recording the README demo).
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            parseCamera(intent.getStringExtra("camera"))?.let { vm.debugCamera.value = it }
     }
 
     private val vm: ValkViewModel by viewModels()
@@ -207,6 +210,11 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val selected by vm.selected.collectAsStateWithLifecycle()
     // Something just imported: show it, once both it and the map are ready.
     val flyToPath by vm.flyToPath.collectAsStateWithLifecycle()
+    val debugCamera by vm.debugCamera.collectAsStateWithLifecycle()
+    LaunchedEffect(debugCamera, map) {
+        val c = debugCamera; val m = map
+        if (c != null && m != null) { m.animateCamera(CameraUpdateFactory.newCameraPosition(c), 2500); vm.debugCamera.value = null }
+    }
     LaunchedEffect(flyToPath, selected, map) {
         val s = selected; val m = map
         if (flyToPath != null && s != null && s.path == flyToPath && m != null) { flyTo(m, s); vm.flyToPath.value = null }
@@ -634,12 +642,12 @@ private fun rememberMapViewWithLifecycle(): MapView {
  * Where the map was last left (saved whenever it stops moving), else north Seattle.
  * Debug builds also take a spot at launch, for screenshots:
  * adb shell am start -n com.dirkraft.valk/.MainActivity --es camera "lat,lon,zoom"
+ * (sent again while it's running, the map flies there).
  */
 private fun startCamera(context: Context): CameraPosition {
     val debuggable = context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
     val arg = (context as? android.app.Activity)?.intent?.getStringExtra("camera")?.takeIf { debuggable }
-    val p = arg?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 3 }
-    if (p != null) return CameraPosition.Builder().target(LatLng(p[0], p[1])).zoom(p[2]).build()
+    parseCamera(arg)?.let { return it }
     val prefs = context.getSharedPreferences(CAMERA_PREFS, 0)
     return CameraPosition.Builder()
         .target(LatLng(prefs.getFloat("lat", 47.72f).toDouble(), prefs.getFloat("lon", -122.34f).toDouble()))
@@ -647,6 +655,12 @@ private fun startCamera(context: Context): CameraPosition {
         .bearing(prefs.getFloat("bearing", 0f).toDouble())
         .tilt(prefs.getFloat("tilt", 0f).toDouble())
         .build()
+}
+
+/** "lat,lon,zoom", as the debug camera extra gives it. */
+private fun parseCamera(arg: String?): CameraPosition? {
+    val p = arg?.split(',')?.mapNotNull { it.trim().toDoubleOrNull() }?.takeIf { it.size == 3 } ?: return null
+    return CameraPosition.Builder().target(LatLng(p[0], p[1])).zoom(p[2]).build()
 }
 
 private fun saveCamera(context: Context, c: CameraPosition) {

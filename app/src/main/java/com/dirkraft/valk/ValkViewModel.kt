@@ -311,6 +311,8 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
 
     /** An item the map should fly to once it's in the library (cleared when done). */
     val flyToPath = MutableStateFlow<String?>(null)
+    /** Debug builds: where an `am start --es camera` asked the running map to fly. */
+    val debugCamera = MutableStateFlow<org.maplibre.android.camera.CameraPosition?>(null)
 
     /** GPX files opened or shared from another app; the first one added is selected and shown. */
     fun importFiles(uris: List<Uri>) = run("Importing…") {
