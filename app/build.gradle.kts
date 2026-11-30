@@ -8,10 +8,29 @@ plugins {
 /** The checked-out commit, "+" if there are uncommitted changes; for the About screen. */
 /**
  * The OpenStreetMap tile server to stream from (see server/ and data/TileServer.kt), from
- * local.properties so a private address stays out of the repo: valk.tileServer=https://host:port
+ * local.properties so a private address stays out of the repo: valk.tileServer=http://host:port.
+ * A bare LAN name (e.g. one that resolves both on home Wi-Fi and through Tailscale MagicDNS) is
+ * usually plain http; cleartext is then allowed for that one host only (see tileServerNetConfig).
  */
 fun tileServer(): String = rootProject.file("local.properties").takeIf { it.exists() }
     ?.readLines()?.firstOrNull { it.startsWith("valk.tileServer=") }?.substringAfter("=")?.trim()?.trimEnd('/') ?: ""
+
+/** Network security config allowing cleartext to the tile server host only, and only if it's http. */
+val tileServerNetConfig: Provider<Directory> = layout.buildDirectory.dir("generated/res/netconfig")
+fun writeNetConfig() {
+    val url = tileServer()
+    val host = if (url.startsWith("http://")) url.removePrefix("http://").substringBefore('/').substringBefore(':') else null
+    val domain = host?.let { "<domain-config cleartextTrafficPermitted=\"true\"><domain includeSubdomains=\"false\">$it</domain></domain-config>" } ?: ""
+    val f = tileServerNetConfig.get().file("xml/network_security_config.xml").asFile
+    f.parentFile.mkdirs()
+    f.writeText("""<?xml version="1.0" encoding="utf-8"?>
+        |<network-security-config>
+        |    <base-config cleartextTrafficPermitted="false" />
+        |    $domain
+        |</network-security-config>
+        |""".trimMargin())
+}
+writeNetConfig()
 
 fun gitDescribe(): String = try {
     fun git(vararg args: String) = ProcessBuilder("git", *args).directory(rootDir).redirectErrorStream(true)
@@ -52,6 +71,7 @@ android {
     }
     // The world map is read in place by offset, so keep it uncompressed in the APK.
     androidResources { noCompress += "pmtiles" }
+    sourceSets["main"].res.srcDir(tileServerNetConfig)
     buildFeatures {
         compose = true
         buildConfig = true

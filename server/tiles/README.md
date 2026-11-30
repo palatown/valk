@@ -46,7 +46,10 @@ Needs: rootless Docker with Compose, `curl`, `openssl`, Tailscale, about 150 GB 
 3. Start it: copy `tiles.service` to `~/.config/systemd/user/`, set its two paths, then
    `systemctl --user daemon-reload && systemctl --user enable --now tiles`. For it to start at boot,
    enable lingering once: `sudo loginctl enable-linger <user>`.
-4. Put it on the tailnet (root, once; persists across reboots):
+   The web container listens on all interfaces at `PORT`, so clients can use the bare host name
+   (`http://<host>:8090`): it resolves on the home network through the router's DNS and away from
+   home through Tailscale MagicDNS, so the same address works with or without Tailscale running.
+4. Optionally, also give it HTTPS on the tailnet (root, once; persists across reboots):
    `sudo tailscale serve --bg --https=8444 http://127.0.0.1:8090`.
    To undo: `sudo tailscale serve --https=8444 off`.
 
