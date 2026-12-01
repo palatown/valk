@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dirkraft.valk.data.Item
+import com.dirkraft.valk.data.extras
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -130,6 +131,13 @@ fun DetailsCard(item: Item, onZoom: () -> Unit, onRename: () -> Unit, onMove: ()
             }
             item.notes?.let {
                 Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp, end = 12.dp))
+            }
+            // Extra metadata from the file, as it was written.
+            for ((key, value) in item.extras) {
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp, end = 12.dp)) {
+                    Text(key, style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.width(96.dp))
+                    Text(value, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                }
             }
             TextButton(onClick = onZoom, modifier = Modifier.padding(top = 4.dp)) { Text("Zoom to") }
         }

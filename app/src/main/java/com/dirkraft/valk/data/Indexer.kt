@@ -71,7 +71,7 @@ class Indexer(private val library: Library, private val db: ValkDb) {
         return Item(
             path = f.path, folder = f.folder, fileName = f.file.name,
             name = gpx.name ?: f.file.name.removeSuffix(".gpx"), type = gpx.type, color = gpx.color,
-            created = gpx.created, notes = gpx.notes, gaiaId = gpx.gaiaId,
+            created = gpx.created, notes = gpx.notes, extra = extraJson(gpx.extra),
             minLat = minLat, minLon = minLon, maxLat = maxLat, maxLon = maxLon,
             geometry = Geometry.encode(gpx.lines, gpx.points),
             distanceM = gpx.stats.distanceM,

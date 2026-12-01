@@ -80,6 +80,8 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    // A real XmlPullParser for parsing GPX in unit tests; android.jar only has stubs.
+    testImplementation("net.sf.kxml:kxml2:2.3.0")
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
     implementation("androidx.compose.ui:ui")

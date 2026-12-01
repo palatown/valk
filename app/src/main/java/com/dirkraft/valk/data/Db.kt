@@ -30,7 +30,12 @@ data class Item(
     val color: Int?,
     val created: String?,
     val notes: String?,
-    val gaiaId: String?,
+    /**
+     * Free-form metadata from the file, as a JSON object of strings, or null for none: whatever a
+     * tool that wrote the file wanted to keep, such as the ID an item had where it was exported from.
+     * valk shows it but doesn't act on it.
+     */
+    val extra: String?,
     val minLat: Double, val minLon: Double, val maxLat: Double, val maxLon: Double,
     /** Length along all segments, meters. */
     val distanceM: Double,
@@ -51,6 +56,16 @@ data class Item(
     val lastModified: Long,
     val size: Long,
 )
+
+fun extraJson(extra: Map<String, String>): String? =
+    if (extra.isEmpty()) null else org.json.JSONObject(extra as Map<*, *>).toString()
+
+/** [Item.extra] as key/value pairs, in the file's order. */
+val Item.extras: List<Pair<String, String>>
+    get() = extra?.let { s ->
+        val o = org.json.JSONObject(s)
+        o.keys().asSequence().map { it to o.getString(it) }.toList()
+    }.orEmpty()
 
 /** What was last written to the outbound sync folder for each library file. */
 @Entity(tableName = "synced")
@@ -88,21 +103,21 @@ interface SyncedDao {
     suspend fun delete(path: String)
 }
 
-@Database(entities = [Item::class, Synced::class], version = 3, exportSchema = false)
+@Database(entities = [Item::class, Synced::class], version = 4, exportSchema = false)
 abstract class ValkDb : RoomDatabase() {
     abstract fun items(): ItemDao
     abstract fun synced(): SyncedDao
 
     companion object {
         /**
-         * v3 added track stats. The item table is only an index, so drop it and let the
-         * indexer rebuild it from the files, but keep "synced" so the sync folder is not
-         * rewritten in full.
+         * v3 added track stats, v4 the extra metadata. The item table is only an index, so drop
+         * it and let the indexer rebuild it from the files, but keep "synced" so the sync folder
+         * is not rewritten in full.
          */
-        private val ITEM_STATS = object : androidx.room.migration.Migration(2, 3) {
+        private fun rebuildItems(from: Int) = object : androidx.room.migration.Migration(from, 4) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("DROP TABLE IF EXISTS `item`")
-                db.execSQL("CREATE TABLE IF NOT EXISTS `item` (`path` TEXT NOT NULL, `folder` TEXT NOT NULL, `fileName` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `color` INTEGER, `created` TEXT, `notes` TEXT, `gaiaId` TEXT, `minLat` REAL NOT NULL, `minLon` REAL NOT NULL, `maxLat` REAL NOT NULL, `maxLon` REAL NOT NULL, `distanceM` REAL NOT NULL, `ascentM` REAL, `descentM` REAL, `minEle` REAL, `maxEle` REAL, `startTime` INTEGER, `endTime` INTEGER, `movingS` INTEGER, `pointCount` INTEGER NOT NULL, `geometry` BLOB NOT NULL, `lastModified` INTEGER NOT NULL, `size` INTEGER NOT NULL, PRIMARY KEY(`path`))")
+                db.execSQL("CREATE TABLE IF NOT EXISTS `item` (`path` TEXT NOT NULL, `folder` TEXT NOT NULL, `fileName` TEXT NOT NULL, `name` TEXT NOT NULL, `type` TEXT NOT NULL, `color` INTEGER, `created` TEXT, `notes` TEXT, `extra` TEXT, `minLat` REAL NOT NULL, `minLon` REAL NOT NULL, `maxLat` REAL NOT NULL, `maxLon` REAL NOT NULL, `distanceM` REAL NOT NULL, `ascentM` REAL, `descentM` REAL, `minEle` REAL, `maxEle` REAL, `startTime` INTEGER, `endTime` INTEGER, `movingS` INTEGER, `pointCount` INTEGER NOT NULL, `geometry` BLOB NOT NULL, `lastModified` INTEGER NOT NULL, `size` INTEGER NOT NULL, PRIMARY KEY(`path`))")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_item_folder` ON `item` (`folder`)")
             }
         }
@@ -110,7 +125,7 @@ abstract class ValkDb : RoomDatabase() {
         @Volatile private var instance: ValkDb? = null
         fun get(context: Context): ValkDb = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, ValkDb::class.java, "valk.db")
-                .addMigrations(ITEM_STATS)
+                .addMigrations(rebuildItems(2), rebuildItems(3))
                 // An index of the library files: rebuild rather than migrate.
                 .fallbackToDestructiveMigration(dropAllTables = true)
                 .build().also { instance = it }

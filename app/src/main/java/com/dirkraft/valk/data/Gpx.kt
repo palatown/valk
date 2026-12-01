@@ -14,7 +14,8 @@ data class ParsedGpx(
     val color: Int?,
     val created: String?,
     val notes: String?,
-    val gaiaId: String?,
+    /** Anything else the file says about itself; see [Gpx.parse]. */
+    val extra: Map<String, String>,
     /** Lines (track segments or a route), each as [lat0, lon0, lat1, lon1, ...]. */
     val lines: List<DoubleArray>,
     /** Waypoints as [lat, lon] pairs. */
@@ -104,7 +105,8 @@ object Gpx {
         var color: Int? = null
         var created: String? = null
         var notes: String? = null
-        var gaiaId: String? = null
+        val extra = LinkedHashMap<String, String>()
+        var extraKey: String? = null
         var valkType: String? = null
         var sawTrk = false
         var sawRte = false
@@ -129,6 +131,7 @@ object Gpx {
                             cur?.add(ptLat, ptLon)
                         }
                         "wpt" -> points.add(doubleArrayOf(p.lat(), p.lon()))
+                        "entry" -> extraKey = p.getAttributeValue(null, "key")
                     }
                 }
                 XmlPullParser.TEXT -> {
@@ -143,7 +146,9 @@ object Gpx {
                         tag == "color" && parent == "line" -> color = text.removePrefix("#").toIntOrNull(16)
                         tag == "marker-color" && parent == "item" && color == null -> color = text.removePrefix("#").toIntOrNull(16)
                         tag == "created" && parent == "item" -> created = text
-                        tag == "gaia-id" && parent == "item" -> gaiaId = text
+                        tag == "entry" && parent == "extra" -> extraKey?.let { extra[it] = text }
+                        // Older files put their own fields straight in <valk:item>; keep those too.
+                        parent == "item" && tag != null && tag !in ITEM_FIELDS -> extra[tag] = text
                         tag == "type" && parent == "item" -> valkType = text
                         tag == "time" && parent == "metadata" && created == null -> created = text
                         tag == "ele" && (parent == "trkpt" || parent == "rtept") -> ptEle = text.toDoubleOrNull()
@@ -165,8 +170,11 @@ object Gpx {
             sawRte -> "route"
             else -> "waypoint"
         }
-        return ParsedGpx(metaName ?: itemName, type, color, created, notes, gaiaId, lines, points, stats)
+        return ParsedGpx(metaName ?: itemName, type, color, created, notes, extra, lines, points, stats)
     }
+
+    /** What valk itself reads from `<valk:item>`; anything else in it is extra. */
+    private val ITEM_FIELDS = setOf("type", "created", "marker-color", "folder", "extra")
 
     private fun XmlPullParser.lat() = getAttributeValue(null, "lat").toDouble()
     private fun XmlPullParser.lon() = getAttributeValue(null, "lon").toDouble()
