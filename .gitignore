@@ -10,8 +10,6 @@ node_modules/
 tools/bin/
 /maps/
 /data/
-tools/gaia-export/.venv/
 
 # The built-in world map (zooms 0-6), cut from a Protomaps build; see README.
 /app/src/main/assets/world.pmtiles
-gaiagpsclient-cookies.txt

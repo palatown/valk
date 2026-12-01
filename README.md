@@ -1,6 +1,6 @@
 # <img src="docs/icon.svg" width="36" align="top" alt=""> valk
 
-An open, self-hostable outdoor GPS app in the spirit of Gaia GPS. Android first (Kotlin + Compose + MapLibre Native),
+An open, self-hostable outdoor GPS app. Android first (Kotlin + Compose + MapLibre Native),
 web later. The map is drawn on the phone from OpenStreetMap vector tiles, so it stays sharp and quick at any zoom, and
 your tracks, routes and waypoints are plain GPX files in folders you can read without valk.
 
@@ -24,7 +24,6 @@ a self-hosted tile server. Long pauses are trimmed; nothing else is sped up.</su
 - **Precipitation:** NOAA's forecast by day or as totals over the next few days, and past totals.
 - **Earthquakes:** USGS's real-time feed, by age and magnitude.
 - **Sync out:** copy the library to a folder of your choosing, such as one a sync app watches.
-- **Leaving Gaia GPS:** `tools/gaia-export` exports a Gaia account into valk's folder tree.
 
 ## Map data
 
