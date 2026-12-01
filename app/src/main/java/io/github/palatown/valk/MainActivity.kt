@@ -126,7 +126,8 @@ class MainActivity : ComponentActivity() {
             } else default?.uncaughtException(t, e)
         }
         // Elevation tiles for the hillshade come from the same store the contours use.
-        HttpRequestUtil.setOkHttpClient(OkHttpClient.Builder().addInterceptor(Dem.get(this).interceptor())
+        HttpRequestUtil.setOkHttpClient(OkHttpClient.Builder().addInterceptor(io.github.palatown.valk.data.Http.interceptor)
+            .addInterceptor(Dem.get(this).interceptor())
             .addInterceptor(io.github.palatown.valk.data.Precip.interceptor(java.io.File(filesDir, "precip")))
             .addInterceptor(io.github.palatown.valk.data.Bundled.interceptor(this))
             .addInterceptor(io.github.palatown.valk.data.OfflineStore.interceptor(this)).build())

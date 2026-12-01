@@ -3,7 +3,6 @@ package io.github.palatown.valk.data
 import android.util.Log
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 
 /** One earthquake from a USGS feed. */
@@ -44,7 +43,7 @@ class Quakes(private val root: File) {
 
     /** Downloads [feed] and keeps it; throws if it can't. */
     fun fetch(feed: String): QuakeFeed {
-        val c = URL("$URL/$feed.geojson").openConnection() as HttpURLConnection
+        val c = Http.open("$URL/$feed.geojson")
         c.connectTimeout = 10_000; c.readTimeout = 30_000
         val text = try {
             check(c.responseCode == 200) { "HTTP ${c.responseCode}" }

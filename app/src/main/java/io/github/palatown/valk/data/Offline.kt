@@ -421,7 +421,7 @@ object ProtomapsBuilds {
         val today = java.time.LocalDate.now(java.time.ZoneOffset.UTC)
         for (d in 0..8) {
             val date = today.minusDays(d.toLong()).format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
-            val c = java.net.URL(url(date)).openConnection() as java.net.HttpURLConnection
+            val c = Http.open(url(date))
             c.requestMethod = "HEAD"; c.connectTimeout = 10_000; c.readTimeout = 10_000
             try { if (c.responseCode == 200) return date } catch (e: Exception) { Log.w(OfflineStore.TAG, "build $date: ${e.message}") } finally { c.disconnect() }
         }

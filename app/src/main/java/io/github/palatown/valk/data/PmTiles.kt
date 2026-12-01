@@ -3,7 +3,6 @@ package io.github.palatown.valk.data
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.RandomAccessFile
-import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -134,7 +133,7 @@ object PmTiles {
 
     class HttpSource(private val url: String) : Source {
         override fun read(offset: Long, length: Int): ByteArray {
-            val c = URL(url).openConnection() as HttpURLConnection
+            val c = Http.open(url)
             c.connectTimeout = 15_000; c.readTimeout = 60_000
             c.setRequestProperty("Range", "bytes=$offset-${offset + length - 1}")
             try {

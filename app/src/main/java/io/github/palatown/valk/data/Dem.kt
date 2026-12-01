@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import okhttp3.Interceptor
@@ -202,7 +201,7 @@ class Dem private constructor(private val root: File, private val context: Conte
         val f = File(root, "$z/$x/$y.png")
         if (f.exists()) return f.length()
         return try {
-            val c = URL("$URL/$z/$x/$y.png").openConnection() as HttpURLConnection
+            val c = Http.open("$URL/$z/$x/$y.png")
             c.requestMethod = "HEAD"; c.connectTimeout = 10_000; c.readTimeout = 10_000
             try { if (c.responseCode == 200) c.contentLengthLong.takeIf { it >= 0 } else null } finally { c.disconnect() }
         } catch (e: Exception) { null }
@@ -210,7 +209,7 @@ class Dem private constructor(private val root: File, private val context: Conte
 
 
     private fun download(z: Int, x: Int, y: Int, file: File): Boolean = try {
-        val c = URL("$URL/$z/$x/$y.png").openConnection() as HttpURLConnection
+        val c = Http.open("$URL/$z/$x/$y.png")
         c.connectTimeout = 10_000; c.readTimeout = 20_000
         try {
             if (c.responseCode != 200) { Log.w(TAG, "dem $z/$x/$y: HTTP ${c.responseCode}"); false }

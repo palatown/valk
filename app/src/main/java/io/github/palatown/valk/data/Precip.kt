@@ -5,7 +5,6 @@ import android.util.Log
 import okhttp3.Interceptor
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDateTime
 import java.time.ZoneOffset
@@ -106,7 +105,7 @@ class Precip(private val root: File) {
     }
 
     private fun get(url: String): String {
-        val c = URL(url).openConnection() as HttpURLConnection
+        val c = Http.open(url)
         c.connectTimeout = 10_000; c.readTimeout = 20_000
         try {
             check(c.responseCode == 200) { "HTTP ${c.responseCode}" }
@@ -180,7 +179,7 @@ class Precip(private val root: File) {
             val size = 2 * HALF / 256
             val x = Math.floor((mx + HALF) / size).toInt(); val y = Math.floor((HALF - my) / size).toInt()
             val bbox = "${-HALF + x * size},${HALF - (y + 1) * size},${-HALF + (x + 1) * size},${HALF - y * size}"
-            val bytes = URL(tiles(p, meta).replace("{bbox-epsg-3857}", bbox)).openStream().use { it.readBytes() }
+            val bytes = Http.open(tiles(p, meta).replace("{bbox-epsg-3857}", bbox)).inputStream.use { it.readBytes() }
             f.parentFile!!.mkdirs(); f.writeBytes(bytes)
             classify(f, px, py, p, legend)
         } catch (e: Exception) { Log.w(TAG, "precip at point: ${e.message}"); null }

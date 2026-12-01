@@ -1,7 +1,6 @@
 package io.github.palatown.valk.data
 
 import android.util.Log
-import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -19,9 +18,8 @@ object Usgs {
 
     /** The tile's bytes; empty if USGS has none there (outside the US); null on any other failure. */
     fun fetch(z: Int, x: Int, y: Int): ByteArray? = try {
-        val c = URL(url(z, x, y)).openConnection() as HttpURLConnection
+        val c = Http.open(url(z, x, y))
         c.connectTimeout = 10_000; c.readTimeout = 20_000
-        c.setRequestProperty("User-Agent", AGENT)
         try {
             when (c.responseCode) {
                 200 -> c.inputStream.use { it.readBytes() }
@@ -32,9 +30,6 @@ object Usgs {
     } catch (e: Exception) {
         Log.w(OfflineStore.TAG, "usgs $z/$x/$y: ${e.message}"); null
     }
-
-    /** Says who's asking, without anything about the user. */
-    private const val AGENT = "valk (open-source outdoor map app; offline areas)"
 }
 
 /**
