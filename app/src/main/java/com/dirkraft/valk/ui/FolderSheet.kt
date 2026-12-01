@@ -130,7 +130,7 @@ fun FolderSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Start,
                         ) {
-                            val tint = Color(0xFF000000.toInt() or (item.color ?: 0x5726C2))
+                            val tint = Color(0xFF000000.toInt() or (item.color ?: ItemsLayer.DEFAULT_LINE_COLOR))
                             Icon(
                                 when (item.type) {
                                     "route" -> Icons.Default.Route

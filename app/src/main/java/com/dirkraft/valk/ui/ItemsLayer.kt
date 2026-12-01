@@ -30,7 +30,9 @@ import org.maplibre.geojson.Point
 /** Draws the user's tracks, routes and waypoints over the base map. */
 object ItemsLayer {
     private const val SOURCE = "valk-items"
-    private const val DEFAULT_COLOR = "#5726C2" // Gaia's default track purple
+    /** Line color for tracks and routes that don't set one: valk's green, from the app icon, as 0xRRGGBB. */
+    const val DEFAULT_LINE_COLOR = 0x2F4F3E
+    private val DEFAULT_COLOR = String.format("#%06X", DEFAULT_LINE_COLOR)
 
     /** Layers that can be tapped. */
     val TAPPABLE = arrayOf("valk-tracks", "valk-routes", "valk-points")

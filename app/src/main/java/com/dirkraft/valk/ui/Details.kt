@@ -58,7 +58,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private fun itemColor(item: Item) = Color(0xFF000000.toInt() or (item.color ?: if (item.type == "waypoint") 0xF42410 else 0x5726C2))
+private fun itemColor(item: Item) = Color(0xFF000000.toInt() or (item.color ?: if (item.type == "waypoint") 0xF42410 else ItemsLayer.DEFAULT_LINE_COLOR))
 
 @Composable
 private fun Card(content: @Composable () -> Unit) {

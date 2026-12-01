@@ -450,7 +450,7 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         }
         val totals = paths.associateWith { p -> all.count { p.isEmpty() || it.folder == p || it.folder.startsWith("$p/") } }
         // Depth-first: compare segment by segment, so children always follow their parent.
-        // "Unfiled" leads the top level, like Gaia's inbox.
+        // "Unfiled" leads the top level.
         val key = { p: String ->
             if (p.isEmpty()) emptyList() else p.split('/').mapIndexed { i, s -> (if (i == 0 && s == "Unfiled") "0" else "1") + s.lowercase() }
         }
