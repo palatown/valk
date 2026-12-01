@@ -7,6 +7,8 @@ local.properties
 captures/
 node_modules/
 *.pmtiles
+# A 1 MB cut of OpenStreetMap data (Protomaps) that the PMTiles reader tests read.
+!app/src/test/resources/snoqualmie.pmtiles
 tools/bin/
 /maps/
 /data/
