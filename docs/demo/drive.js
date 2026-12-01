@@ -29,14 +29,14 @@ const tapOn = (label) => {
   tap(n.x, n.y);
 };
 // A debug build's camera extra: at launch it sets the start; sent again, the running map flies there.
-const camera = (c) => adb("shell", "am", "start", "-n", "com.dirkraft.valk/.MainActivity", "--es", "camera", c);
+const camera = (c) => adb("shell", "am", "start", "-n", "io.github.palatown.valk/.MainActivity", "--es", "camera", c);
 
 const t0 = Math.min(...fs.readdirSync(framesDir).filter((f) => /^\d+\.png$/.test(f)).map((f) => parseInt(f)));
 const rel = () => Date.now() - t0;
 
 // A clean start: the default settings (OpenStreetMap with relief and contours, no precipitation).
-adb("shell", "am", "force-stop", "com.dirkraft.valk");
-adb("shell", "run-as", "com.dirkraft.valk", "rm", "-f", "shared_prefs/valk.xml");
+adb("shell", "am", "force-stop", "io.github.palatown.valk");
+adb("shell", "run-as", "io.github.palatown.valk", "rm", "-f", "shared_prefs/valk.xml");
 
 // The start: North Bend, with the four demo routes and their waypoints.
 camera("47.468,-121.737,10.9");

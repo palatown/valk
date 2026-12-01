@@ -11,7 +11,7 @@ was made, in case it needs redoing after the UI changes.
    reaches through the host's network.
 3. Load the demo library, four public trails near North Bend and four waypoints, drawn from OpenStreetMap:
    `adb push library /data/local/tmp/demo_library`, then
-   `adb shell run-as com.dirkraft.valk sh -c "mkdir -p files/library && cp -r /data/local/tmp/demo_library/. files/library/"`.
+   `adb shell run-as io.github.palatown.valk sh -c "mkdir -p files/library && cp -r /data/local/tmp/demo_library/. files/library/"`.
    Open the app once so it indexes them.
 4. Shrink the screen to 432x960 (`adb shell wm size 432x960`, `adb shell wm density 168`) to keep the file small,
    and turn on the status bar's demo mode for a fixed clock (`settings put global sysui_demo_allowed 1`, then the

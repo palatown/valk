@@ -39,11 +39,11 @@ fun gitDescribe(): String = try {
 } catch (e: Exception) { "unknown" }
 
 android {
-    namespace = "com.dirkraft.valk"
+    namespace = "io.github.palatown.valk"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.dirkraft.valk"
+        applicationId = "io.github.palatown.valk"
         // Pixel 8 first: ships with Android 14 (API 34)
         minSdk = 34
         targetSdk = 35
