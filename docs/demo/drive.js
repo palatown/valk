@@ -72,12 +72,13 @@ sleep(3200);
 adb("shell", "input", "keyevent", "BACK");
 sleep(900);
 
-// Out to the region for NOAA's precipitation forecast: today, then the next three days.
+// Out to the region for NOAA's precipitation forecast: the next hours, then the next three days.
 camera("47.35,-121.85,7.4");
 sleep(3800);
 tapOn("Precipitation");
 sleep(1400);
-tapOn("Today");
+// The first forecast reads "Today", or "Next 6 hours" when that forecast starts tomorrow.
+tapOn(find("Today") ? "Today" : "Next 6 hours");
 sleep(3000);
 tapOn("3 days");
 sleep(4000);

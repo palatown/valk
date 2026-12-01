@@ -4,7 +4,7 @@ An open, self-hostable outdoor GPS app. Android first (Kotlin + Compose + MapLib
 web later. The map is drawn on the phone from OpenStreetMap vector tiles, so it stays sharp and quick at any zoom, and
 your tracks, routes and waypoints are plain GPX files in folders you can read without valk.
 
-<p align="center"><img src="docs/demo.png" width="300" alt="The map over North Bend with hiking routes, a route's details, zooming to it, the elevation at a spot on Mount Si, switching to the USGS topo, then the NOAA precipitation forecast for today and the next three days"></p>
+<p align="center"><img src="docs/demo.png" width="300" alt="The map over North Bend with hiking routes, a route's details, zooming to it, the elevation at a spot on Mount Si, switching to the USGS topo, then the NOAA precipitation forecast for the next hours and the next three days"></p>
 
 <sub>The demo runs on an emulator with a small library of public trails drawn from OpenStreetMap, streaming tiles from
 a self-hosted tile server. Long pauses are trimmed; nothing else is sped up.</sub>
