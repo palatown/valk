@@ -1,0 +1,29 @@
+[project]
+name = "valkcrawl"
+version = "0.1.0"
+description = "Polite crawlers for open trail and route data, for valk"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx>=0.28",
+    "protego>=0.4",
+    "selectolax>=0.3.27",
+]
+
+[project.optional-dependencies]
+# Only for sources whose pages are drawn by JavaScript. After installing:
+#   uv run playwright install chromium
+browser = ["playwright>=1.49"]
+
+[project.scripts]
+valkcrawl = "valkcrawl.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

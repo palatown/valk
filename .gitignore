@@ -15,3 +15,8 @@ tools/bin/
 
 # The built-in world map (zooms 0-6), cut from a Protomaps build; see README.
 /app/src/main/assets/world.pmtiles
+
+# valkcrawl
+crawl/.venv/
+__pycache__/
+.pytest_cache/
