@@ -414,8 +414,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                         if (here == null) {
                             android.widget.Toast.makeText(context, "No location fix yet", android.widget.Toast.LENGTH_SHORT).show()
                         } else {
-                            val zoom = m.cameraPosition.zoom.let { if (it < 12) 14.0 else it }
-                            m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(here.latitude, here.longitude), zoom), 600)
+                            m.animateCamera(CameraUpdateFactory.newLatLng(LatLng(here.latitude, here.longitude)), 600)
                         }
                     },
                     modifier = Modifier.padding(top = 12.dp),
