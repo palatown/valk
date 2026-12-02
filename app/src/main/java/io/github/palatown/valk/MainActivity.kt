@@ -11,6 +11,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
@@ -338,13 +348,34 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             }
         }
 
+        // The menu buttons fold up under a handle, like a drawer, to leave the map clear.
         Column(
             Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            FloatingActionButton(onClick = { closeMenus(); showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
-            FloatingActionButton(onClick = { closeMenus(); showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
-            FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
+            val uiPrefs = remember { context.getSharedPreferences("valk", 0) }
+            var folded by remember { mutableStateOf(uiPrefs.getBoolean("menuFolded", false)) }
+            fun fold(f: Boolean) { if (f != folded) { folded = f; uiPrefs.edit().putBoolean("menuFolded", f).apply() } }
+            Surface(
+                onClick = { fold(!folded) },
+                shape = RoundedCornerShape(50), tonalElevation = 3.dp, shadowElevation = 4.dp,
+                modifier = Modifier
+                    .semantics { contentDescription = if (folded) "Show menu buttons" else "Hide menu buttons" }
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures { _, dy -> if (dy < -4) fold(true) else if (dy > 4) fold(false) }
+                    },
+            ) {
+                Box(Modifier.size(width = 56.dp, height = 24.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(width = 28.dp, height = 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(50)))
+                }
+            }
+            AnimatedVisibility(visible = !folded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FloatingActionButton(onClick = { closeMenus(); showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
+                    FloatingActionButton(onClick = { closeMenus(); showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
+                    FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
+                }
+            }
         }
         // What precipitation map is showing, so its colors aren't a mystery; tap for the menu.
         precipStyle.product?.let { p ->
