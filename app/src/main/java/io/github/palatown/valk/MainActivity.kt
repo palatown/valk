@@ -35,6 +35,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -183,6 +185,20 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     var world by remember { mutableStateOf<File?>(null) }
     LaunchedEffect(Unit) { world = withContext(Dispatchers.IO) { io.github.palatown.valk.data.Bundled.world(context) } }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    /** Map rotation in degrees, for valk's own compass button. */
+    var bearing by remember { mutableStateOf(0.0) }
+    /** Whether the map is already centered on the location dot (then no "go to my location"). */
+    var atHere by remember { mutableStateOf(false) }
+    fun trackCamera(m: MapLibreMap) {
+        bearing = m.cameraPosition.bearing
+        val lc = m.locationComponent
+        val here = if (lc.isLocationComponentActivated) lc.lastKnownLocation else null
+        atHere = here != null && m.cameraPosition.target?.let { t ->
+            val a = m.projection.toScreenLocation(t)
+            val b = m.projection.toScreenLocation(LatLng(here.latitude, here.longitude))
+            kotlin.math.hypot(a.x - b.x, a.y - b.y) < 16 * context.resources.displayMetrics.density
+        } == true
+    }
     /** What the loaded style was built from; see the style effect. */
     val styleKey = remember { mutableStateOf<List<Any?>>(emptyList()) }
     var style by remember { mutableStateOf<Style?>(null) }
@@ -378,8 +394,19 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
                 }
             }
-            // Stays out when the others fold: back to where you are.
-            if (hasLocation) {
+            // These stay out when the others fold, and show only when they'd do something.
+            val rotated = kotlin.math.abs(((bearing + 180) % 360 + 360) % 360 - 180) > 0.5
+            if (rotated) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        map?.let { m ->
+                            m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).build()), 400)
+                        }
+                    },
+                    modifier = Modifier.padding(top = 12.dp),
+                ) { Icon(Icons.Default.Navigation, contentDescription = "Point the map north", modifier = Modifier.rotate(-bearing.toFloat())) }
+            }
+            if (hasLocation && !atHere) {
                 SmallFloatingActionButton(
                     onClick = {
                         val m = map ?: return@SmallFloatingActionButton
@@ -514,7 +541,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             map = m
             m.cameraPosition = startCamera(context)
             m.addOnCameraIdleListener { saveCamera(context, m.cameraPosition) }
-            m.addOnCameraMoveListener { worldCover.update(m, cellsNow.value) }
+            m.addOnCameraMoveListener { worldCover.update(m, cellsNow.value); trackCamera(m) }
             val tapRadius = 16 * context.resources.displayMetrics.density
             m.addOnMapClickListener { ll ->
                 val pt = m.projection.toScreenLocation(ll)
@@ -580,18 +607,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         ItemsLayer.show(s, features)
     }
 
-    // Compass (shown when rotated): under the map buttons, not in the status bar corner.
-    val density = LocalDensity.current
-    val topInset = WindowInsets.safeDrawing.getTop(density)
-    val endInset = WindowInsets.safeDrawing.getRight(density, LocalLayoutDirection.current)
-    LaunchedEffect(map, topInset, endInset) {
-        val m = map ?: return@LaunchedEffect
-        with(density) {
-            m.uiSettings.compassGravity = Gravity.TOP or Gravity.END
-            // Three 56dp buttons with a 12dp margin and gaps; compass centered below them.
-            m.uiSettings.setCompassMargins(0, topInset + (12 + 56 + 12 + 56 + 12 + 56 + 16).dp.roundToPx(), endInset + (12 + 6).dp.roundToPx(), 0)
-        }
-    }
+    // valk draws its own compass, next to "go to my location", so the two stay together.
+    LaunchedEffect(map) { map?.uiSettings?.isCompassEnabled = false }
 
     LaunchedEffect(style, lineWidth) {
         style?.let { ItemsLayer.setLineWidth(it, lineWidth) }
@@ -636,7 +653,13 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     LaunchedEffect(style, hasLocation) {
         val m = map ?: return@LaunchedEffect
         val s = style ?: return@LaunchedEffect
-        if (hasLocation) enableLocation(context, m, s)
+        if (hasLocation) {
+            enableLocation(context, m, s)
+            // The dot moves without the camera moving; check now and then whether it walked off center.
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) { trackCamera(m); delay(1000) }
+            }
+        }
     }
 }
 
