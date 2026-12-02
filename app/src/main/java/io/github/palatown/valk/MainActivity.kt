@@ -35,6 +35,11 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.FiberManualRecord
+import io.github.palatown.valk.ui.RecordRed
+import io.github.palatown.valk.ui.RecordingBar
+import io.github.palatown.valk.ui.RecordingLayer
+import io.github.palatown.valk.ui.StopRecordingDialog
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.ui.draw.rotate
 import androidx.compose.material3.Icon
@@ -256,6 +261,8 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     val selectedQuake by vm.selectedQuake.collectAsStateWithLifecycle()
     val selectedQuakeId by vm.selectedQuakeId.collectAsStateWithLifecycle()
     val point by vm.point.collectAsStateWithLifecycle()
+    val recording by vm.recording.collectAsStateWithLifecycle()
+    var stoppingRecording by remember { mutableStateOf(false) }
 
     var hasLocation by remember {
         mutableStateOf(
@@ -335,7 +342,10 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             )
         } else {
 
-        Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+            recording?.let { rec ->
+                RecordingBar(rec, onPause = vm::pauseRecording, onResume = vm::resumeRecording, onStop = { stoppingRecording = true })
+            }
             val sel = selected
             if (sel != null) {
                 DetailsCard(
@@ -392,6 +402,18 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     FloatingActionButton(onClick = { closeMenus(); showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
                     FloatingActionButton(onClick = { closeMenus(); showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
                     FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
+                    if (recording == null) {
+                        FloatingActionButton(onClick = {
+                            closeMenus()
+                            if (!hasLocation) {
+                                askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                            } else {
+                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                                    askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                vm.startRecording()
+                            }
+                        }) { Icon(Icons.Default.FiberManualRecord, contentDescription = "Record a track", tint = RecordRed) }
+                    }
                 }
             }
             // These stay out when the others fold, and show only when they'd do something.
@@ -437,6 +459,17 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             }
         }
         } // not editing offline areas
+
+        if (stoppingRecording) {
+            val rec = recording
+            if (rec == null) stoppingRecording = false
+            else StopRecordingDialog(
+                vm.trackName(rec.started),
+                onSave = { stoppingRecording = false; vm.stopRecording(save = true, name = it) },
+                onDiscard = { stoppingRecording = false; vm.stopRecording(save = false, name = "") },
+                onDismiss = { stoppingRecording = false },
+            )
+        }
 
         // Menus sit over the map without covering or blocking the rest of it.
         if (showAbout) {
@@ -563,6 +596,10 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
     }
 
     // A new style for each base map; the effects keyed on style re-add tracks, relief, location.
+    LaunchedEffect(style, recording) {
+        style?.let { RecordingLayer.show(it, recording) }
+    }
+
     LaunchedEffect(style, offlineDraft) {
         style?.let { OfflineCellsLayer.show(it, offlineDraft) }
     }
@@ -580,6 +617,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             ItemsLayer.install(s)
             contours.install(s, below = BaseMaps.firstLabel(s) ?: "valk-sel-casing")
             QuakeLayer.install(s, below = "valk-sel-casing")
+            RecordingLayer.install(s)
             worldCover.attach(s)
             style = s
         }

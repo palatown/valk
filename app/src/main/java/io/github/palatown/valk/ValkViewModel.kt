@@ -294,6 +294,9 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
             prefs.edit().remove("tree").apply()
         }
         run("Reading library…") { reindex(); pushIfSet() }
+        // A recording that was going when the app was killed carries on.
+        if (io.github.palatown.valk.data.Recording.pending(app)) runCatching { RecordService.start(app) }
+            .onFailure { Log.e(TAG, "couldn't resume recording", it) }
     }
 
     fun syncTreeName(): String? = syncTree.value?.let(::folderName)
@@ -389,6 +392,63 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** The track being recorded, or null. */
+    val recording = io.github.palatown.valk.data.Recording.state
+
+    fun startRecording() = RecordService.start(getApplication())
+    fun pauseRecording() = RecordService.pause(getApplication())
+    fun resumeRecording() = RecordService.resume(getApplication())
+
+    /** A name for a track started at [started]: its date and time. */
+    fun trackName(started: Long): String =
+        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.ROOT).format(java.util.Date(started))
+
+    /**
+     * Ends the recording. Saved, it becomes a GPX file in Unfiled, shown and selected; the
+     * recording on disk is removed only once that file is safely written.
+     */
+    fun stopRecording(save: Boolean, name: String) = run(if (save) "Saving track…" else "Discarding track…") {
+        val app = getApplication<Application>()
+        val rec = io.github.palatown.valk.data.Recording.finish(app)
+        RecordService.stop(app)
+        if (!save || rec == null) { io.github.palatown.valk.data.Recording.delete(app); return@run }
+        if (rec.points < 2) {
+            io.github.palatown.valk.data.Recording.delete(app)
+            lastResult.value = "Track not saved: too few GPS points"
+            return@run
+        }
+        val path = try {
+            saveTrack(rec, name.trim().ifEmpty { trackName(rec.started) })
+        } catch (e: Exception) {
+            Log.e(TAG, "saving track", e)
+            lastResult.value = "Couldn't save the track: ${e.message}. It's kept; try again."
+            // Recording.finish closed it; pick it up again (paused) so it can be saved later.
+            io.github.palatown.valk.data.Recording.open(app, System.currentTimeMillis())
+            io.github.palatown.valk.data.Recording.pause(System.currentTimeMillis())
+            return@run
+        }
+        io.github.palatown.valk.data.Recording.delete(app)
+        reindex()
+        lastResult.value = "Saved ${path.substringAfterLast('/').removeSuffix(".gpx")} to Unfiled"
+        select(path); flyToPath.value = path
+        pushIfSet()
+    }
+
+    private fun saveTrack(rec: io.github.palatown.valk.data.Recorded, name: String): String {
+        val dir = java.io.File(library.root, UNFILED).apply { mkdirs() }
+        val base = LibraryEdits.fileName(name.replace(":", "")).removeSuffix(".gpx")
+        var f = java.io.File(dir, "$base.gpx")
+        var n = 2
+        while (f.exists()) f = java.io.File(dir, "$base (${n++}).gpx")
+        val tmp = java.io.File(dir, f.name + ".part")
+        java.io.FileOutputStream(tmp).use { o ->
+            o.write(io.github.palatown.valk.data.TrackLog.gpx(rec, name, System.currentTimeMillis()).toByteArray())
+            o.fd.sync()
+        }
+        check(tmp.renameTo(f)) { "couldn't name ${f.name}" }
+        return "$UNFILED/${f.name}"
+    }
+
     fun rename(item: Item, name: String) {
         val n = name.trim()
         if (n.isEmpty() || n == item.name.trim()) return
@@ -471,6 +531,8 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
     companion object {
         private const val TAG = "valk"
         private const val KEY_SYNC = "sync"
+        /** Where new recordings land until filed. */
+        const val UNFILED = "Unfiled"
         private const val KEY_HIDDEN = "hidden"
         private const val KEY_LINE_WIDTH = "lineWidth"
         const val DEFAULT_LINE_WIDTH = 3.5f

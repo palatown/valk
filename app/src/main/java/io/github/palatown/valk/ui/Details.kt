@@ -342,6 +342,6 @@ fun dateOf(item: Item): String? {
     return DATE.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
 }
 
-private fun miles(m: Double) = (m / 1609.344).let { if (it < 10) "%.2f mi".format(it) else "%.1f mi".format(it) }
-private fun feet(m: Double) = "%,d ft".format(Math.round(m * 3.28084))
-private fun duration(s: Long) = if (s >= 3600) "%d h %02d m".format(s / 3600, s % 3600 / 60) else "%d min".format(s / 60)
+internal fun miles(m: Double) = (m / 1609.344).let { if (it < 10) "%.2f mi".format(it) else "%.1f mi".format(it) }
+internal fun feet(m: Double) = "%,d ft".format(Math.round(m * 3.28084))
+internal fun duration(s: Long) = if (s >= 3600) "%d h %02d m".format(s / 3600, s % 3600 / 60) else "%d min".format(s / 60)
