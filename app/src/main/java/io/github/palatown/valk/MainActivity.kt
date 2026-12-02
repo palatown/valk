@@ -344,10 +344,14 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             )
         } else {
 
+        // A card or menu in the bottom space means looking something up: the recording controls
+        // and the bottom-right drawer step aside until it closes.
+        val bottomBusy = selected != null || candidates.isNotEmpty() || selectedQuake != null || point != null ||
+            showFolders || showLayers || showPrecip || showSettings || showOffline || showAbout
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
             // Bottom right: things to do (just recording, for now), folding down under their own handle.
             // Gone while recording: the bar below has the controls then.
-            if (recording == null) {
+            if (recording == null && !bottomBusy) {
                 MapDrawer("recordFolded", atTop = false, modifier = Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 8.dp)) {
                     FloatingActionButton(onClick = {
                         closeMenus()
@@ -361,7 +365,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     }) { Icon(Icons.Default.FiberManualRecord, contentDescription = "Record a track", tint = RecordRed) }
                 }
             }
-            recording?.let { rec ->
+            recording?.takeIf { !bottomBusy }?.let { rec ->
                 RecordingBar(rec, onPause = vm::pauseRecording, onResume = vm::resumeRecording, onStop = { stoppingRecording = true })
             }
             val sel = selected
