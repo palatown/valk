@@ -1,14 +1,20 @@
 from __future__ import annotations
 
-import gzip
 import hashlib
 import json
+import os
 import sqlite3
 import time
 from dataclasses import dataclass
+from io import BytesIO
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, BinaryIO, Iterator
 
+from warcio.archiveiterator import ArchiveIterator
+from warcio.statusandheaders import StatusAndHeaders
+from warcio.warcwriter import WARCWriter
+
+from . import USER_AGENT, __version__
 from .source import Page, Record, Request
 
 SCHEMA = """
@@ -17,7 +23,10 @@ create table if not exists fetches (
     final_url text not null,
     status integer not null,
     content_type text not null,
-    sha256 text,
+    sha256 text not null,
+    warc text not null,
+    warc_offset integer not null,
+    warc_length integer not null,
     fetched_at real not null,
     etag text,
     last_modified text,
@@ -55,6 +64,12 @@ create table if not exists robots (
 );
 """
 
+WARC_MAX_BYTES = 1 << 30
+"""A WARC file is closed and a new one started once it passes this size."""
+DROPPED_HEADERS = {"content-encoding", "transfer-encoding", "content-length", "connection", "keep-alive"}
+"""httpx has already undone any compression, so the headers that described it no longer apply."""
+SYNC_S = 30.0
+
 
 @dataclass
 class Fetched:
@@ -62,7 +77,10 @@ class Fetched:
     final_url: str
     status: int
     content_type: str
-    sha256: str | None
+    sha256: str
+    warc: str
+    warc_offset: int
+    warc_length: int
     fetched_at: float
     etag: str | None
     last_modified: str | None
@@ -71,10 +89,16 @@ class Fetched:
 
 
 class Store:
-    """Everything a crawl keeps, under one folder: a SQLite database with the queue, what was
-    fetched when and the records read from it, and the response bodies, gzipped, by hash.
+    """Everything a crawl keeps, under one folder:
 
-    Keeping every body means a parser can be changed and run again over the store
+    - `warc/`: every response as it came, in WARC files (ISO 28500, the web archive format,
+      readable by any WARC tool), gzipped a record at a time. This is the archive to keep;
+      everything else can be rebuilt from it.
+    - `crawl.sqlite`: the queue, what was fetched when and where in the WARC files it is, the
+      records read from it, and robots.txt files. Keep it on a local disk: SQLite's locking
+      doesn't hold up on network shares.
+
+    Keeping every response means a parser can be changed and run again over the store
     (`valkcrawl reparse`) without fetching anything.
     """
 
@@ -84,50 +108,117 @@ class Store:
         self.db = sqlite3.connect(root / "crawl.sqlite", isolation_level=None)
         self.db.execute("pragma journal_mode=wal")
         self.db.executescript(SCHEMA)
+        self._warc: BinaryIO | None = None
+        self._warc_name = ""
+        self._last_sync = 0.0
 
     def close(self) -> None:
+        self._close_warc()
         self.db.close()
 
-    # Bodies
+    # The archive
 
-    def _blob(self, sha: str) -> Path:
-        return self.root / "blobs" / sha[:2] / f"{sha}.gz"
+    def _close_warc(self) -> None:
+        if self._warc:
+            self._warc.flush()
+            os.fsync(self._warc.fileno())
+            self._warc.close()
+            self._warc = None
 
-    def put_body(self, body: bytes) -> str:
-        sha = hashlib.sha256(body).hexdigest()
-        p = self._blob(sha)
-        if not p.exists():
-            p.parent.mkdir(parents=True, exist_ok=True)
-            tmp = p.with_suffix(".part")
-            tmp.write_bytes(gzip.compress(body))
-            tmp.replace(p)
-        return sha
+    def _writer(self) -> WARCWriter:
+        if self._warc and self._warc.tell() > WARC_MAX_BYTES:
+            self._close_warc()
+        if self._warc is None:
+            d = self.root / "warc"
+            d.mkdir(exist_ok=True)
+            stamp = time.strftime("%Y%m%d%H%M%S", time.gmtime())
+            n = 1
+            while (d / f"valkcrawl-{stamp}-{n:03d}.warc.gz").exists():
+                n += 1
+            self._warc_name = f"valkcrawl-{stamp}-{n:03d}.warc.gz"
+            self._warc = open(d / self._warc_name, "ab")
+            w = WARCWriter(self._warc, gzip=True)
+            w.write_record(w.create_warcinfo_record(self._warc_name, {
+                "software": f"valkcrawl/{__version__}", "http-header-user-agent": USER_AGENT,
+                "format": "WARC File Format 1.1"}))
+        return WARCWriter(self._warc, gzip=True)
 
-    def body(self, sha: str | None) -> bytes:
-        return gzip.decompress(self._blob(sha).read_bytes()) if sha else b""
+    def _write(self, w: WARCWriter, record) -> tuple[str, int, int]:
+        at = self._warc.tell()
+        w.write_record(record)
+        self._warc.flush()
+        if time.time() - self._last_sync > SYNC_S:
+            os.fsync(self._warc.fileno())
+            self._last_sync = time.time()
+        return self._warc_name, at, self._warc.tell() - at
+
+    def archive(self, page: Page, reason: str = "", headers: list[tuple[str, str]] | None = None,
+                rendered: bool = False) -> tuple[str, int, int]:
+        """Writes a response to the archive and says where it went: file, offset, length."""
+        w = self._writer()
+        date = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(page.fetched_at))
+        if rendered:
+            # The page as the browser drew it: not what the server sent, so a resource, not a response.
+            rec = w.create_warc_record(page.final_url, "resource", payload=BytesIO(page.body),
+                                       length=len(page.body), warc_content_type=page.content_type,
+                                       warc_headers_dict={"WARC-Date": date})
+        else:
+            hs = [(k, v) for k, v in (headers or []) if k.lower() not in DROPPED_HEADERS]
+            hs.append(("Content-Length", str(len(page.body))))
+            http = StatusAndHeaders(f"{page.status} {reason}".strip(), hs, protocol="HTTP/1.1")
+            rec = w.create_warc_record(page.final_url, "response", payload=BytesIO(page.body),
+                                       length=len(page.body), http_headers=http,
+                                       warc_headers_dict={"WARC-Date": date})
+        where = self._write(w, rec)
+        if rendered:
+            # The JSON the page loaded while drawing.
+            page_id = rec.rec_headers.get_header("WARC-Record-ID")
+            for x in page.extra.get("xhr", []):
+                body = x["body"].encode("utf-8")
+                self._write(w, w.create_warc_record(
+                    x["url"], "resource", payload=BytesIO(body), length=len(body),
+                    warc_content_type="application/json",
+                    warc_headers_dict={"WARC-Date": date, "WARC-Concurrent-To": page_id}))
+        return where
+
+    def body(self, f: Fetched) -> bytes:
+        if self._warc and f.warc == self._warc_name:
+            self._warc.flush()
+        with open(self.root / "warc" / f.warc, "rb") as fh:
+            fh.seek(f.warc_offset)
+            for rec in ArchiveIterator(fh):
+                return rec.content_stream().read()
+        return b""
 
     # Fetches
 
     def fetched(self, url: str) -> Fetched | None:
         row = self.db.execute(
-            "select url, final_url, status, content_type, sha256, fetched_at, etag, last_modified, rendered, extra"
-            " from fetches where url = ?", (url,)).fetchone()
+            "select url, final_url, status, content_type, sha256, warc, warc_offset, warc_length, fetched_at,"
+            " etag, last_modified, rendered, extra from fetches where url = ?", (url,)).fetchone()
         if not row:
             return None
-        return Fetched(*row[:8], bool(row[8]), json.loads(row[9] or "{}"))
+        return Fetched(*row[:11], bool(row[11]), json.loads(row[12] or "{}"))
 
-    def save_fetch(self, page: Page, etag: str | None, last_modified: str | None, rendered: bool) -> None:
-        sha = self.put_body(page.body) if page.body else None
+    def save_fetch(self, page: Page, etag: str | None, last_modified: str | None, rendered: bool,
+                   reason: str = "", headers: list[tuple[str, str]] | None = None) -> None:
+        sha = hashlib.sha256(page.body).hexdigest()
+        prev = self.fetched(page.url)
+        if prev and prev.sha256 == sha and prev.status == page.status:
+            where = (prev.warc, prev.warc_offset, prev.warc_length)  # unchanged: no second copy
+        else:
+            where = self.archive(page, reason, headers, rendered)
         self.db.execute(
-            "insert or replace into fetches values (?,?,?,?,?,?,?,?,?,?)",
-            (page.url, page.final_url, page.status, page.content_type, sha, page.fetched_at, etag,
+            "insert or replace into fetches (url, final_url, status, content_type, sha256, warc, warc_offset,"
+            " warc_length, fetched_at, etag, last_modified, rendered, extra) values (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (page.url, page.final_url, page.status, page.content_type, sha, *where, page.fetched_at, etag,
              last_modified, int(rendered), json.dumps(page.extra) if page.extra else None))
 
     def touch_fetch(self, url: str, at: float) -> None:
         self.db.execute("update fetches set fetched_at = ? where url = ?", (at, url))
 
     def page(self, f: Fetched, req: Request | None = None) -> Page:
-        return Page(f.url, f.final_url, f.status, f.content_type, self.body(f.sha256), f.fetched_at,
+        return Page(f.url, f.final_url, f.status, f.content_type, self.body(f), f.fetched_at,
                     kind=req.kind if req else "page", meta=req.meta if req else {}, from_store=True,
                     extra=f.extra)
 

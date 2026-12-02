@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from .fetch import Fetcher
 from .sources import SOURCES
 from .store import Store
 
-DEFAULT_DATA = Path(__file__).resolve().parents[2] / "data" / "crawl"
+DEFAULT_DATA = Path(os.environ.get("VALKCRAWL_DATA") or Path(__file__).resolve().parents[2] / "data" / "crawl")
 
 
 def main(argv: list[str] | None = None) -> int:

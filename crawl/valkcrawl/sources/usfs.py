@@ -18,7 +18,7 @@ def https(url: str) -> str:
 class UsfsTrails(Source):
     """Forest Service trail pages, one forest at a time, found through each forest's sitemap.
 
-    Option `forests`: comma-separated forest paths, e.g. `r06/mbs,r06/okawen` (Mt. Baker-Snoqualmie,
+    Option `forests`: comma-separated forest paths, e.g. `r06/mbs,r06/okanogan-wenatchee` (Mt. Baker-Snoqualmie,
     Okanogan-Wenatchee). Default r06/mbs.
     """
 

@@ -31,7 +31,7 @@ cd crawl
 uv sync
 uv run valkcrawl sources                     # the sources and their terms
 uv run valkcrawl run usfs --max 50 -v        # crawl, picking up where the last run stopped
-uv run valkcrawl run usfs -o forests=r06/mbs,r06/okawen
+uv run valkcrawl run usfs -o forests=r06/mbs,r06/okanogan-wenatchee
 uv run valkcrawl status usfs                 # queued, done, failed
 uv run valkcrawl records usfs --kind trail   # JSON lines
 uv run valkcrawl reparse usfs                # read every kept page again with the current parser

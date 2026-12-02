@@ -217,7 +217,8 @@ class Fetcher:
                 return self.store.page(prev, req)
             page = Page(req.url, str(r.url), r.status_code, r.headers.get("Content-Type", ""), r.content, now,
                         kind=req.kind, meta=req.meta)
-            self.store.save_fetch(page, r.headers.get("ETag"), r.headers.get("Last-Modified"), rendered=False)
+            self.store.save_fetch(page, r.headers.get("ETag"), r.headers.get("Last-Modified"), rendered=False,
+                                  reason=r.reason_phrase, headers=r.headers.multi_items())
             return page
         page = Page(req.url, str(r.url), r.status_code, r.headers.get("Content-Type", ""), b"", self.clock(),
                     kind=req.kind, meta=req.meta)

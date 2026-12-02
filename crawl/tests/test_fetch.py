@@ -208,3 +208,23 @@ def test_reparse_reads_the_store_only(tmp_path):
     c.reparse(s2)
     assert len(seen) == n
     assert next(store.records("s"))["data"]["text"] == "HELLO"
+
+
+def test_archive_is_plain_warc(tmp_path):
+    from warcio.archiveiterator import ArchiveIterator
+
+    f, store, clock, _ = make(tmp_path, site("", {"/a": lambda r: httpx.Response(
+        200, text="hello", headers={"Content-Type": "text/plain", "ETag": '"1"'})}))
+    f.get(Request("https://x.test/a"), POLICY)
+    clock.now += 31 * 86400
+    f.get(Request("https://x.test/a"), POLICY)  # same body again: not stored twice
+    store.close()
+    recs = []
+    for p in (tmp_path / "warc").iterdir():
+        with open(p, "rb") as fh:
+            for rec in ArchiveIterator(fh):
+                recs.append((rec.rec_type, rec.rec_headers.get_header("WARC-Target-URI"),
+                             rec.http_headers.get_header("ETag") if rec.http_headers else None,
+                             rec.content_stream().read()))
+    assert [r[0] for r in recs] == ["warcinfo", "response"]
+    assert recs[1][1:] == ("https://x.test/a", '"1"', b"hello")
