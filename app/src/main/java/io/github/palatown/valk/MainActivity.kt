@@ -37,6 +37,8 @@ import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.FiberManualRecord
 import io.github.palatown.valk.ui.RecordRed
+import io.github.palatown.valk.ui.MapDrawer
+import androidx.compose.foundation.layout.fillMaxWidth
 import io.github.palatown.valk.ui.RecordingBar
 import io.github.palatown.valk.ui.RecordingLayer
 import io.github.palatown.valk.ui.StopRecordingDialog
@@ -342,7 +344,23 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             )
         } else {
 
-        Column(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+            // Bottom right: things to do (just recording, for now), folding down under their own handle.
+            // Gone while recording: the bar below has the controls then.
+            if (recording == null) {
+                MapDrawer("recordFolded", atTop = false, modifier = Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 8.dp)) {
+                    FloatingActionButton(onClick = {
+                        closeMenus()
+                        if (!hasLocation) {
+                            askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                        } else {
+                            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+                                askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            vm.startRecording()
+                        }
+                    }) { Icon(Icons.Default.FiberManualRecord, contentDescription = "Record a track", tint = RecordRed) }
+                }
+            }
             recording?.let { rec ->
                 RecordingBar(rec, onPause = vm::pauseRecording, onResume = vm::resumeRecording, onStop = { stoppingRecording = true })
             }
@@ -381,40 +399,10 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             Modifier.align(Alignment.TopEnd).safeDrawingPadding().padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val uiPrefs = remember { context.getSharedPreferences("valk", 0) }
-            var folded by remember { mutableStateOf(uiPrefs.getBoolean("menuFolded", false)) }
-            fun fold(f: Boolean) { if (f != folded) { folded = f; uiPrefs.edit().putBoolean("menuFolded", f).apply() } }
-            Surface(
-                onClick = { fold(!folded) },
-                shape = RoundedCornerShape(50), tonalElevation = 3.dp, shadowElevation = 4.dp,
-                modifier = Modifier
-                    .semantics { contentDescription = if (folded) "Show menu buttons" else "Hide menu buttons" }
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures { _, dy -> if (dy < -4) fold(true) else if (dy > 4) fold(false) }
-                    },
-            ) {
-                Box(Modifier.size(width = 56.dp, height = 24.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(width = 28.dp, height = 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(50)))
-                }
-            }
-            AnimatedVisibility(visible = !folded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    FloatingActionButton(onClick = { closeMenus(); showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
-                    FloatingActionButton(onClick = { closeMenus(); showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
-                    FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
-                    if (recording == null) {
-                        FloatingActionButton(onClick = {
-                            closeMenus()
-                            if (!hasLocation) {
-                                askLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                            } else {
-                                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                                    askNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                vm.startRecording()
-                            }
-                        }) { Icon(Icons.Default.FiberManualRecord, contentDescription = "Record a track", tint = RecordRed) }
-                    }
-                }
+            MapDrawer("menuFolded", atTop = true) {
+                FloatingActionButton(onClick = { closeMenus(); showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
+                FloatingActionButton(onClick = { closeMenus(); showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
+                FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
             }
             // These stay out when the others fold, and show only when they'd do something.
             val rotated = kotlin.math.abs(((bearing + 180) % 360 + 360) % 360 - 180) > 0.5
