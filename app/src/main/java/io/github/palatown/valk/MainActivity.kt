@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -375,6 +377,22 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     FloatingActionButton(onClick = { closeMenus(); showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
                     FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
                 }
+            }
+            // Stays out when the others fold: back to where you are.
+            if (hasLocation) {
+                SmallFloatingActionButton(
+                    onClick = {
+                        val m = map ?: return@SmallFloatingActionButton
+                        val here = if (m.locationComponent.isLocationComponentActivated) m.locationComponent.lastKnownLocation else null
+                        if (here == null) {
+                            android.widget.Toast.makeText(context, "No location fix yet", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            val zoom = m.cameraPosition.zoom.let { if (it < 12) 14.0 else it }
+                            m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(here.latitude, here.longitude), zoom), 600)
+                        }
+                    },
+                    modifier = Modifier.padding(top = 12.dp),
+                ) { Icon(Icons.Default.MyLocation, contentDescription = "Go to my location") }
             }
         }
         // What precipitation map is showing, so its colors aren't a mystery; tap for the menu.
