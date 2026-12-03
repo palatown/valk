@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
 import io.github.palatown.valk.data.LegendEntry
 import io.github.palatown.valk.data.Precip
+import io.github.palatown.valk.data.PrecipKind
 import io.github.palatown.valk.data.PrecipMeta
 import io.github.palatown.valk.data.PrecipProduct
 import org.maplibre.android.maps.Style
@@ -73,6 +74,7 @@ private fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefau
 
 /** Chip name: forecast days by weekday once their times are known ("Sun", "Wed–Thu"). */
 fun precipChip(p: PrecipProduct, meta: PrecipMeta?): String {
+    if (p.winter) return if (meta == null) "Day ${p.winterDay}" else DAY.format(local(meta.start + 12 * 3_600_000L))
     if (!p.forecast || p.total || meta == null) return p.label
     if (p.hours <= 6) return if (local(meta.start).toLocalDate() == java.time.LocalDate.now()) "Today" else p.label
     // Days run 00Z to 00Z (late afternoon to late afternoon here): name each by the day its middle falls on.
@@ -83,16 +85,19 @@ fun precipChip(p: PrecipProduct, meta: PrecipMeta?): String {
 /** "Sat Nov 14, 4 AM – Sat Nov 21, 4 AM" and, for forecasts, when NOAA made it. */
 fun precipWindow(p: PrecipProduct, meta: PrecipMeta): String {
     if (p.snow) return "On the ground at ${WHEN_DATE.format(local(meta.end))}"
+    if (p.winter) return "Chance of at least ${p.label}, ${WHEN_DATE.format(local(meta.start))} – ${WHEN_DATE.format(local(meta.end))}" +
+        "\nIssued ${WHEN.format(local(meta.issued))}"
     val span = "${WHEN_DATE.format(local(meta.start))} – ${WHEN_DATE.format(local(meta.end))}"
     return if (p.past) "Total for $span" else "Forecast for $span\nIssued ${WHEN.format(local(meta.issued))}"
 }
 
 /** Short line for the map: "Past 7 days · to Sat 4 AM", "Sun · Sat 4 PM – Sun 4 PM", "Next 3 days · from Sat 4 PM". */
 fun precipBadge(p: PrecipProduct, meta: PrecipMeta?): String {
-    val name = if (p.snow) "Snow ${p.label.lowercase()}" else if (p.past) "Past ${p.label}" else if (p.total) "Next ${p.label}" else precipChip(p, meta)
+    val name = if (p.winter) "≥${p.label}" else if (p.snow) "Snow ${p.label.lowercase()}" else if (p.past) "Past ${p.label}" else if (p.total) "Next ${p.label}" else precipChip(p, meta)
     if (meta == null) return name
     return name + " · " + when {
         p.snow -> WHEN.format(local(meta.end))
+        p.winter -> "${WHEN.format(local(meta.start))} – ${WHEN.format(local(meta.end))}"
         p.past -> "to ${WHEN.format(local(meta.end))}"
         p.total -> "from ${WHEN.format(local(meta.start))}"
         else -> "${WHEN.format(local(meta.start))} – ${WHEN.format(local(meta.end))}"
@@ -137,6 +142,36 @@ fun PrecipSheet(
         )
         row("Total over the last", PrecipProduct.entries.filter { it.past })
         HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 4.dp))
+        Text("Winter: chance of heavy snow or ice", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(
+            "Weather Prediction Center, days 1 to 3, issued in winter only. Each day runs ${
+                metas.entries.firstOrNull { it.key.winter }?.let { HOUR.format(local(it.value.start)) } ?: "early morning"
+            } to the same time next day. Pick a day and an amount.",
+            style = MaterialTheme.typography.bodySmall, color = Color.Gray,
+        )
+        val win = style.product?.takeIf { it.winter }
+        fun winter(day: Int, threshold: Int) = PrecipProduct.entries.first { it.winter && it.winterDay == day && it.winterThreshold == threshold }
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (day in 1..3) {
+                val p = winter(day, win?.winterThreshold ?: 0)
+                FilterChip(
+                    selected = win?.winterDay == day,
+                    onClick = { onStyle(style.copy(product = if (win?.winterDay == day) null else p)) },
+                    label = { Text(precipChip(winter(day, 0), metas[winter(day, 0)])) },
+                )
+            }
+        }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (t in 0..3) {
+                val p = winter(win?.winterDay ?: 1, t)
+                FilterChip(
+                    selected = win?.winterThreshold == t,
+                    onClick = { onStyle(style.copy(product = if (win?.winterThreshold == t) null else p)) },
+                    label = { Text("≥" + p.label) },
+                )
+            }
+        }
+        HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 4.dp))
         Text("Snow on the ground", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         Text(
             "NOAA's snow model on a 1 km grid, kept in step with stations, flights and satellites. Once a day, " +
@@ -150,7 +185,7 @@ fun PrecipSheet(
             HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 8.dp))
             metas[p]?.let { Text(precipWindow(p, it), style = MaterialTheme.typography.bodyMedium) }
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
-            if (legend.isNotEmpty()) Legend(legend, p.snow)
+            if (legend.isNotEmpty()) Legend(legend, p.kind)
             Text("Opacity", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             Slider(value = style.opacity, onValueChange = { onStyle(style.copy(opacity = (it * 20).roundToInt() / 20f)) }, valueRange = 0.2f..1f)
         }
@@ -160,7 +195,11 @@ fun PrecipSheet(
 /** NOAA's color key, wettest last, without the "nothing" and "missing" entries. */
 /** The legend's classes, driest first, with short labels and their swatches. */
 @Composable
-private fun rememberLegend(entries: List<LegendEntry>, snow: Boolean) = remember(entries, snow) {
+private fun rememberLegend(entries: List<LegendEntry>, kind: PrecipKind) = remember(entries, kind) {
+    if (kind == PrecipKind.WINTER) return@remember entries.mapNotNull { e ->
+        Precip.winterLabel(e.label)?.let { it to BitmapFactory.decodeByteArray(e.png, 0, e.png.size)?.asImageBitmap() }
+    }
+    val snow = kind == PrecipKind.SNOW
     // The first class, a trace under 1 cm, is drawn clear like bare ground, so it has no swatch to show.
     if (snow) return@remember entries.mapNotNull { e ->
         val (a, b) = e.label.split('-').map { it.trim() }.let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
@@ -175,13 +214,13 @@ private fun rememberLegend(entries: List<LegendEntry>, snow: Boolean) = remember
 
 /** The legend on the map, under the precipitation chip: a column of swatches, wettest at the bottom. */
 @Composable
-fun MapLegend(entries: List<LegendEntry>, modifier: Modifier = Modifier, snow: Boolean = false) {
-    val shown = rememberLegend(entries, snow)
+fun MapLegend(entries: List<LegendEntry>, kind: PrecipKind, modifier: Modifier = Modifier) {
+    val shown = rememberLegend(entries, kind)
     if (shown.isEmpty()) return
     androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), tonalElevation = 3.dp,
         shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), modifier = modifier) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
-            Text("Inches", style = MaterialTheme.typography.labelSmall, color = Color.Gray)
+            Text(legendUnit(kind), style = MaterialTheme.typography.labelSmall, color = Color.Gray)
             for ((label, img) in shown) Row(verticalAlignment = Alignment.CenterVertically) {
                 if (img != null) Image(img, null, Modifier.size(width = 18.dp, height = 11.dp))
                 Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 6.dp))
@@ -191,9 +230,9 @@ fun MapLegend(entries: List<LegendEntry>, modifier: Modifier = Modifier, snow: B
 }
 
 @Composable
-private fun Legend(entries: List<LegendEntry>, snow: Boolean) {
-    val shown = rememberLegend(entries, snow)
-    Text("Inches", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
+private fun Legend(entries: List<LegendEntry>, kind: PrecipKind) {
+    val shown = rememberLegend(entries, kind)
+    Text(legendUnit(kind), style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((label, img) in shown) Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (img != null) Image(img, null, Modifier.size(width = 28.dp, height = 14.dp))
@@ -201,3 +240,5 @@ private fun Legend(entries: List<LegendEntry>, snow: Boolean) {
         }
     }
 }
+
+private fun legendUnit(kind: PrecipKind) = if (kind == PrecipKind.WINTER) "Chance" else "Inches"

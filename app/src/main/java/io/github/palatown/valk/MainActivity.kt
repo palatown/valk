@@ -447,7 +447,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     )
                 }
                 // The colors' meaning, right where they are.
-                MapLegend(precipLegend, snow = p.snow)
+                MapLegend(precipLegend, p.kind)
             }
         }
         } // not editing offline areas

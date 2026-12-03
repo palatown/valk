@@ -230,7 +230,7 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
      */
     suspend fun refreshPrecip(days: Boolean = false) = withContext(Dispatchers.IO) {
         val shown = precipStyle.value.product
-        val want = (if (days) PrecipProduct.entries.filter { it.forecast && !it.total } else emptyList()) + listOfNotNull(shown)
+        val want = (if (days) PrecipProduct.entries.filter { it.forecast && !it.total || it.winter && it.winterThreshold == 0 } else emptyList()) + listOfNotNull(shown)
         for (p in want.distinct()) {
             val have = precipMetas.value[p]
             if (have != null && System.currentTimeMillis() - have.fetched < PRECIP_STALE_MS) continue

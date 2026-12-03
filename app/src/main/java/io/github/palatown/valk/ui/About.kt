@@ -39,6 +39,8 @@ private val QPF = DataSource("Precipitation forecast", "Forecast amounts by day 
     "NOAA Weather Prediction Center (public domain)", "https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml")
 private val QPE = DataSource("Past precipitation", "Daily estimates from radar and rain gauges",
     "NOAA National Weather Service River Forecast Centers (public domain)", "https://water.noaa.gov/")
+private val WINTER = DataSource("Winter outlook", "Chances of heavy snow or ice, days 1 to 3",
+    "NOAA Weather Prediction Center (public domain)", "https://www.wpc.ncep.noaa.gov/wwd/winter_wx.shtml")
 private val SNOW = DataSource("Snow on the ground", "Daily snow depth and water equivalent, 1 km grid",
     "NOAA National Operational Hydrologic Remote Sensing Center, National Snow Analyses (public domain)", "https://www.nohrsc.noaa.gov/nsa/")
 private val FORECAST = DataSource("Point forecasts", "The forecast for a tapped spot, US only: 7 days, snow level and snowfall",
@@ -56,6 +58,7 @@ fun AboutSheet(inUse: InUse, onOpen: (String) -> Unit) {
         QUAKES to inUse.quakes,
         QPF to (inUse.precip == PrecipKind.FORECAST),
         QPE to (inUse.precip == PrecipKind.PAST),
+        WINTER to (inUse.precip == PrecipKind.WINTER),
         SNOW to (inUse.precip == PrecipKind.SNOW),
         FORECAST to false,
         MAPLIBRE to true,

@@ -14,11 +14,12 @@ import java.time.format.DateTimeFormatter
  * Precipitation and snow maps from NOAA's public map services (mapservices.weather.noaa.gov), US only:
  * - Forecast: Weather Prediction Center QPF, by day out to 7 days and as running totals.
  * - Past: River Forecast Center QPE (radar and gauges), totals over the last N days ending 12Z.
+ * - Winter: Weather Prediction Center chances of heavy snow or ice, days 1 to 3, winter only.
  * - Snow on the ground: the NOHRSC National Snow Analysis, a 1 km snow model kept in step with
  *   stations, airborne and satellite observations, as of 06Z each day.
  * NOAA renders them as images in its standard colors; the map asks for them as tiles.
  */
-enum class PrecipKind { FORECAST, PAST, SNOW }
+enum class PrecipKind { FORECAST, PAST, WINTER, SNOW }
 
 enum class PrecipProduct(val kind: PrecipKind, val label: String, private val service: String, val layer: Int, val hours: Int, val total: Boolean) {
     // The first 6 hours of the latest issue: the rest of today up to where Day 1 starts.
@@ -40,6 +41,19 @@ enum class PrecipProduct(val kind: PrecipKind, val label: String, private val se
     LAST7(PrecipKind.PAST, "7 days", RFC, 56, 168, true),
     LAST14(PrecipKind.PAST, "14 days", RFC, 64, 336, true),
     LAST30(PrecipKind.PAST, "30 days", RFC, 68, 720, true),
+    // Winter: for each of days 1 to 3 (12Z to 12Z), the chance of at least so much snow or ice.
+    WIN1_4(PrecipKind.WINTER, "4 in snow", WINTER, 1, 24, false),
+    WIN1_8(PrecipKind.WINTER, "8 in snow", WINTER, 2, 24, false),
+    WIN1_12(PrecipKind.WINTER, "12 in snow", WINTER, 3, 24, false),
+    WIN1_ICE(PrecipKind.WINTER, "¼ in ice", WINTER, 4, 24, false),
+    WIN2_4(PrecipKind.WINTER, "4 in snow", WINTER, 6, 24, false),
+    WIN2_8(PrecipKind.WINTER, "8 in snow", WINTER, 7, 24, false),
+    WIN2_12(PrecipKind.WINTER, "12 in snow", WINTER, 8, 24, false),
+    WIN2_ICE(PrecipKind.WINTER, "¼ in ice", WINTER, 9, 24, false),
+    WIN3_4(PrecipKind.WINTER, "4 in snow", WINTER, 11, 24, false),
+    WIN3_8(PrecipKind.WINTER, "8 in snow", WINTER, 12, 24, false),
+    WIN3_12(PrecipKind.WINTER, "12 in snow", WINTER, 13, 24, false),
+    WIN3_ICE(PrecipKind.WINTER, "¼ in ice", WINTER, 14, 24, false),
     SNOW_DEPTH(PrecipKind.SNOW, "Depth", SNOW, 3, 0, false),
     SNOW_WATER(PrecipKind.SNOW, "Water equivalent", SNOW, 7, 0, false);
 
@@ -47,6 +61,10 @@ enum class PrecipProduct(val kind: PrecipKind, val label: String, private val se
     val past get() = kind == PrecipKind.PAST
     val snow get() = kind == PrecipKind.SNOW
     val forecast get() = kind == PrecipKind.FORECAST
+    val winter get() = kind == PrecipKind.WINTER
+    /** Winter: which day (1 to 3) and which threshold (0 to 3: 4, 8, 12 in snow, ¼ in ice). */
+    val winterDay get() = layer / 5 + 1
+    val winterThreshold get() = layer % 5 - 1
     /**
      * The zoom where a tile pixel is about one grid cell (1 km for snow at US latitudes). NOAA draws
      * cells as hard squares, so past this the map enlarges these tiles itself, blending pixels
@@ -61,6 +79,7 @@ enum class PrecipProduct(val kind: PrecipKind, val label: String, private val se
 
 private const val WPC = "vector/rest/services/precip/wpc_qpf/MapServer"
 private const val RFC = "raster/rest/services/obs/rfc_qpe/MapServer"
+private const val WINTER = "vector/rest/services/precip/wpc_prob_winter_precip/MapServer"
 private const val SNOW = "raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer"
 
 /** When a product's data is for (epoch ms), and when NOAA made it. */
@@ -79,8 +98,13 @@ class Precip(private val root: File) {
     /** Asks NOAA which run of [p] is current; throws if it can't. */
     fun fetchMeta(p: PrecipProduct): PrecipMeta {
         val now = System.currentTimeMillis()
-        val meta = if (p.forecast) {
-            val a = query("${p.serviceUrl}/${p.layer}/query?where=1%3D1&outFields=start_time,end_time,issue_time&returnGeometry=false&resultRecordCount=1&f=json")
+        val meta = if (p.forecast || p.winter) {
+            val a = try {
+                query("${p.serviceUrl}/${p.layer}/query?where=1%3D1&outFields=start_time,end_time,issue_time&returnGeometry=false&resultRecordCount=1&f=json")
+            } catch (e: IllegalStateException) {
+                // Out of season the winter layers have nothing at all.
+                if (p.winter) throw IllegalStateException("WPC isn't issuing these now; they run in winter") else throw e
+            }
             PrecipMeta(utc(a.getString("start_time")), utc(a.getString("end_time")), utc(a.getString("issue_time")), now)
         } else if (p.snow) {
             // One analysis, valid at 06Z; the footprint layer just before the image carries its time.
@@ -139,6 +163,14 @@ class Precip(private val root: File) {
     companion object {
         private const val TAG = "valk"
 
+        /** WPC's winter classes as chances: slight, moderate, high. */
+        fun winterLabel(l: String): String? = when {
+            l.startsWith("SLGT") -> "10–39%"
+            l.startsWith("MDT") -> "40–69%"
+            l.startsWith("HIGH") -> "70% or more"
+            else -> null
+        }
+
         /** "0.98" → "1", "2.00" → "2", "0.39" → "0.4", "197" → "197": NOAA's classes are centimeters in inches. */
         fun inches(v: String): String {
             val d = v.trim().toDoubleOrNull() ?: return v.trim()
@@ -189,10 +221,27 @@ class Precip(private val root: File) {
     }
 
     /**
+     * Winter areas are drawn as outlines only, so the tile is clear inside them: ask NOAA which
+     * areas hold the point instead, and take the likeliest. Needs signal; null without it.
+     */
+    private fun winterAt(p: PrecipProduct, lat: Double, lon: Double): String? = try {
+        val fs = JSONObject(get("${p.serviceUrl}/${p.layer}/query?geometry=$lon,$lat&geometryType=esriGeometryPoint&inSR=4326" +
+            "&spatialRel=esriSpatialRelIntersects&outFields=dn&returnGeometry=false&f=json")).getJSONArray("features")
+        val top = (0 until fs.length()).maxOfOrNull { fs.getJSONObject(it).getJSONObject("attributes").optDouble("dn", 0.0) } ?: 0.0
+        when {
+            top >= 3 -> "70% or more"
+            top >= 2 -> "40–69%"
+            top >= 1 -> "10–39%"
+            else -> "Under 10%"
+        }
+    } catch (e: Exception) { Log.w(TAG, "winter at point: ${e.message}"); null }
+
+    /**
      * What [p] shows at a point, as a legend class ("0.5–1 in"), read off the map's own tile
      * for it: a kept copy if any (works offline), else fetched now. Null if neither works.
      */
     fun valueAt(p: PrecipProduct, meta: PrecipMeta, legend: List<LegendEntry>, lat: Double, lon: Double): String? {
+        if (p.winter) return winterAt(p, lat, lon)
         if (legend.isEmpty()) return null
         val mx = lon * HALF / 180
         val my = Math.log(Math.tan((90 + lat) * Math.PI / 360)) * HALF / Math.PI
@@ -226,7 +275,7 @@ class Precip(private val root: File) {
         val bmp = android.graphics.BitmapFactory.decodeFile(f.path) ?: return null
         val c = bmp.getPixel(px * bmp.width / 256, py * bmp.height / 256)
         bmp.recycle()
-        if (android.graphics.Color.alpha(c) < 40) return if (p.snow) "No snow" else "None"
+        if (android.graphics.Color.alpha(c) < 40) return if (p.snow) "No snow" else if (p.winter) "Under 10%" else "None"
         var best = -1; var bestD = Int.MAX_VALUE
         for ((i, e) in legend.withIndex()) {
             val sw = android.graphics.BitmapFactory.decodeByteArray(e.png, 0, e.png.size) ?: continue
@@ -242,6 +291,9 @@ class Precip(private val root: File) {
 
     private fun sq(v: Int) = v * v
 
+    /** "SLGT: AT LEAST 10% PROB" → "10–39%", and so on: WPC's slight, moderate and high. */
+    private fun winterClass(l: String): String? = winterLabel(l)
+
     /** "0.98 -2.00" → "1–2 in"; the first class, under 1 cm, is a trace. */
     private fun snowClass(l: String): String {
         val (a, b) = l.split('-').map { it.trim() }.takeIf { it.size == 2 } ?: return l
@@ -255,6 +307,7 @@ class Precip(private val root: File) {
     private fun className(legend: List<LegendEntry>, i: Int, p: PrecipProduct): String {
         val l = legend[i].label.replace(" (inches)", "").trim()
         if (p.snow) return snowClass(l)
+        if (p.winter) return winterClass(l) ?: l
         if (p.past) return when {
             l.startsWith("Greater than or equal to") -> "≥" + l.removePrefix("Greater than or equal to").trim() + " in"
             l.startsWith("Less than") -> "Under " + l.removePrefix("Less than").trim() + " in"
