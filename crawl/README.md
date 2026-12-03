@@ -45,9 +45,12 @@ uv sync --extra browser
 uv run playwright install chromium
 ```
 
-The crawl is kept in `data/crawl` at the top of the repo (not checked in): `crawl.sqlite` holds
-the queue, what was fetched when, the records and robots.txt files; `blobs/` holds the responses,
-gzipped, by hash.
+The crawl is kept in `data/crawl` at the top of the repo (not checked in), or wherever `--data` or
+`VALKCRAWL_DATA` says. `warc/` holds every response as it came, in standard WARC files (1 GiB
+each; an unchanged page isn't written twice), so any WARC tool can read them. `crawl.sqlite`
+holds the queue, what was fetched when and where it sits in the WARC files, the records and
+robots.txt files. Keep it on a local disk: SQLite's write-ahead log doesn't work over a network
+share.
 
 ## Parts
 
@@ -58,7 +61,7 @@ gzipped, by hash.
 | `fetch.py` | `Gate` (robots.txt and pacing per host) and `Fetcher` (HTTP, retries, the store as a cache) |
 | `browser.py` | Headless Chromium through Playwright; also keeps the JSON a page loads |
 | `crawler.py` | Runs a source from its queue; `reparse` reads the store again without fetching |
-| `store.py` | SQLite and the gzipped bodies |
+| `store.py` | SQLite and the WARC files |
 | `sources/` | One file per source |
 
 To add a source: subclass `Source`, give it a `Policy` from its published terms (link them in
@@ -68,9 +71,11 @@ To add a source: subclass `Source`, give it a `Policy` from its published terms 
 ## Sources
 
 - **`usfs`**: Forest Service trail pages, a forest at a time, found through each forest's
-  sitemap (`/r06/mbs/sitemap.xml`); trailheads and other sites they link to come along. Public
-  domain; the site asks for credit. Photos can carry their own terms, so only text and facts are
-  kept.
+  sitemap (`/r06/mbs/sitemap.xml`); trailheads and other sites they link to come along. Trails
+  give their number, type, starting points, directions, rules, permits and activities; sites
+  add a location, elevation, amenities, open or closed, alerts and the trails nearby, which is
+  where most trails get a place on the map. Public domain; the site asks for credit. Photos can
+  carry their own terms, so only text and facts are kept.
 - **`ridb`**: lists what Recreation.gov's download page offers (it's drawn by JavaScript). The
   files themselves are ready-made datasets, downloaded as they are, not crawled. Its robots.txt
   keeps crawlers out of `/api`, which is for use with a key.

@@ -42,3 +42,20 @@ def test_reads_a_trail_page():
     queued = [o.url for o in out if isinstance(o, Request)]
     assert "https://www.fs.usda.gov/r06/mbs/recreation/green-mountain-lookout" in queued
     assert all(o.kind == "site" for o in out if isinstance(o, Request))
+
+
+def test_reads_a_trailhead_page():
+    url = "https://www.fs.usda.gov/r06/mbs/recreation/artist-point-trailhead"
+    out = list(UsfsTrails().parse(page("site", (FIXTURES / "usfs-artist-point-trailhead.html").read_bytes(), url)))
+    assert len(out) == 1  # sites don't queue anything
+    d = out[0].data
+    assert d["name"] == "Artist Point Trailhead"
+    assert d["location"] == {"lat": 48.84637222, "lon": -121.6919444}
+    assert d["elevation_ft"] == 5160
+    assert d["amenities"]["Water"] == "Potable water is not available at this site."
+    assert d["amenities"]["Restrooms"].startswith("The vault toilets are open in the summer")
+    assert "popular snowshoeing destination" in d["activity_info"]["XC Skiing/Snowshoeing"]
+    assert {"name": "Chain Lakes Trail 682",
+            "url": "https://www.fs.usda.gov/r06/mbs/recreation/trails/chain-lakes-trail-682"} in d["nearby_trails"]
+    assert d["alerts"][0] == {"title": "Road to Artist Point Closed", "level": "information",
+                              "url": "https://www.fs.usda.gov/r06/mbs/alerts/road-artist-point-closed"}

@@ -80,6 +80,23 @@ def _next_el(node):
     return n
 
 
+def _alert_level(a) -> str | None:
+    m = re.search(r"alert_level--([\w-]+)", a.attributes.get("class") or "")
+    return m.group(1) if m else None
+
+
+def _after(h) -> str:
+    """The words that follow a heading in its own container, a line per paragraph."""
+    lines, n = [], h.next
+    while n is not None and not (n.tag in ("h2", "h3")):
+        if n.tag == "-text":
+            lines.append(n.text())
+        elif not n.tag.startswith("-"):
+            lines.append(_text(n))
+        n = n.next
+    return "\n".join(t for t in (re.sub(r"[^\S\n]+", " ", x).strip() for l in lines for x in l.split("\n")) if t)
+
+
 def _text(node) -> str:
     """A field's words, a paragraph or list item to a line, spaces tidied."""
     parts = [n.text(deep=True) for n in node.css("p, li, h3, h4")] or [node.text(deep=True)]
@@ -119,7 +136,7 @@ def read_rec_page(html: str, url: str) -> dict:
     if "trail_number" in fields:
         out["trail_number"] = fields["trail_number"]
     if desc := art.css_first(".field--name-field-rec-description"):
-        out["links"] = [{"text": a.text(strip=True), "url": urljoin(url, a.attributes["href"])}
+        out["links"] = [{"text": re.sub(r"\s+", " ", a.text()).strip(), "url": urljoin(url, a.attributes["href"])}
                         for a in desc.css("a[href]")]
 
     # The trail type is a heading and a bold value in a bare div.
@@ -129,7 +146,9 @@ def read_rec_page(html: str, url: str) -> dict:
 
     starts = []
     if ts := art.css_first(".field--name-field-rec-trail-start"):
-        for p in ts.css("p"):
+        for p in ts.css("p, li"):
+            if p.tag == "li" and p.css_first("p"):
+                continue  # its paragraphs come on their own
             t = re.sub(r"\s+", " ", p.text()).strip()
             if m := COORDS.search(t):
                 if not starts:
@@ -137,13 +156,50 @@ def read_rec_page(html: str, url: str) -> dict:
                 starts[-1].update(lat=float(m.group(1)), lon=float(m.group(2)))
             elif t:
                 starts.append({"name": t})
+                if a := p.css_first("a[href]"):
+                    starts[-1]["url"] = https(urljoin(url, a.attributes["href"]))
     if starts:
         out["starts"] = starts
 
+    if st := art.css_first(".rec-status .status__heading"):
+        out["status"] = st.text(strip=True)
+    alerts = [{"title": a.text(strip=True), "url": https(urljoin(url, a.attributes["href"])),
+               "level": _alert_level(a)}
+              for a in art.css("a.wfs-alert__mini[href]")]
+    if alerts:
+        out["alerts"] = alerts
+
+    # Sites put these in bare divs under a heading, outside any field.
+    for h in art.css("h3"):
+        head = h.text(strip=True)
+        if head == "Latitude / Longitude" and (m := COORDS.search(re.sub(r"\s+", " ", h.parent.text()))):
+            out["location"] = {"lat": float(m.group(1)), "lon": float(m.group(2))}
+        elif head == "Elevation" and (t := _after(h)):
+            out["elevation"] = t
+            if m := re.match(r"([\d,]+(?:\.\d+)?)\s*(?:feet|ft)\b", t, re.I):
+                out["elevation_ft"] = float(m.group(1).replace(",", ""))
+    amenities = {}
+    for d in art.css('div[id^="site"]'):
+        if (h := d.css_first("h3")) and (t := _after(h)):
+            amenities[h.text(strip=True)] = t
+    if amenities:
+        out["amenities"] = amenities
+    if res := art.css_first("#siteReservations a[href]"):
+        out["reservations"] = res.attributes["href"]
+    # What the agency says about each activity here ("a popular snowshoeing destination").
+    info = {}
+    for h in art.css(".opportunities h3.text-primary-dark"):
+        if (t := _after(h)):
+            info[h.text(strip=True).removesuffix(" Info")] = t
+    if info:
+        out["activity_info"] = info
+
     for h in art.css("h2"):
-        if h.text(strip=True) == "Nearby Recreation Sites" and (ul := _next_el(h)) and ul.tag == "ul":
-                out["nearby"] = [{"name": a.text(strip=True), "url": https(urljoin(url, a.attributes["href"]))}
-                                 for a in ul.css("a[href]")]
+        head = h.text(strip=True)
+        if head in ("Nearby Recreation Sites", "Nearby Trails") and (ul := _next_el(h)) and ul.tag == "ul":
+            out["nearby" if head == "Nearby Recreation Sites" else "nearby_trails"] = [
+                {"name": a.text(strip=True), "url": https(urljoin(url, a.attributes["href"]))}
+                for a in ul.css("a[href]")]
     out["activities"] = [a.text(strip=True) for a in art.css(".opportunity__child-items a")] or \
                         [a.text(strip=True) for a in art.css(".opportunity__parent-items a")]
 
