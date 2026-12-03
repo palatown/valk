@@ -88,7 +88,7 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
 
     fun install(style: Style, below: String?) {
         val src = CustomGeometrySource(SOURCE, CustomGeometrySourceOptions()
-            .withMinZoom(MIN_ZOOM).withMaxZoom(MAX_ZOOM).withTolerance(0.4f).withClip(false), this) // unclipped: lines overhang half a pixel to meet the next tile
+            .withMinZoom(MIN_ZOOM).withMaxZoom(MAX_ZOOM).withTolerance(0f).withClip(false), this) // unclipped: lines overhang the tile edge; the map trims each tile to its own square
         style.addSource(src)
         source = src
         val minor = LineLayer(MINOR, SOURCE).withProperties(lineWidth(0.6f), lineJoin(Property.LINE_JOIN_ROUND))
@@ -128,14 +128,16 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
         val t1 = System.nanoTime()
         // Nothing at or below sea level: the base map draws the shore, and the elevation data
         // around 0 is coarse bathymetry that wanders across open water.
-        val lines = traceContours(grid, G, G, (stepFt * FT).toFloat(), tolerance = 0.5f, minK = 1)
+        // The tile's own square in grid units is 0.5 to S + 0.5 (grid point i is pixel i - 1).
+        val lines = traceContours(grid, G, G, (stepFt * FT).toFloat(), tolerance = 0.5f, minK = 1, keep = 0.5f to S + 0.5f)
         val t2 = System.nanoTime()
         val features = ArrayList<Feature>(lines.size)
         for (line in lines) {
             val pts = ArrayList<Point>(line.xy.size / 2)
             for (j in 0 until line.xy.size / 2) {
-                val fx = (x * S + line.xy[2 * j] + 0.5) / (S * n)
-                val fy = (y * S + line.xy[2 * j + 1] + 0.5) / (S * n)
+                // Grid point i is pixel i - 1 of the tile, whose center is half a pixel in.
+                val fx = (x * S + line.xy[2 * j] - 0.5) / (S * n)
+                val fy = (y * S + line.xy[2 * j + 1] - 0.5) / (S * n)
                 pts.add(Point.fromLngLat(fx * 360 - 180, atan(sinh(PI * (1 - 2 * fy))) * 180 / PI))
             }
             val f = Feature.fromGeometry(LineString.fromLngLats(pts))
@@ -149,9 +151,12 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
     }
 
     /**
-     * The tile's heights plus one column and row from its right and lower neighbors, so lines
-     * from adjacent tiles meet; smoothed with a border taken from all around, so neighbors
-     * blur the shared edge identically. Missing neighbors repeat the tile's own edge.
+     * The tile's heights plus one column and row from each neighbor. Pixel centers sit half a
+     * pixel inside the tile, so lines traced from the tile's pixels alone stop half a pixel short
+     * of its edges, and the map draws each tile only within its own square: the extra ring lets
+     * the lines reach every edge, and neighbors' lines meet there. Smoothed with a border taken
+     * from all around, so neighbors blur the shared edges identically. Missing neighbors repeat
+     * the tile's own edge.
      */
     private fun grid(z: Int, x: Int, y: Int, passes: Int): FloatArray? {
         val tiles = arrayOfNulls<FloatArray>(9)
@@ -163,10 +168,10 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
         val pw = G + 2 * p
         val g = FloatArray(pw * pw)
         for (py in 0 until pw) {
-            val ty = py - p
+            val ty = py - p - 1
             val dy = Math.floorDiv(ty, S)
             for (px in 0 until pw) {
-                val tx = px - p
+                val tx = px - p - 1
                 val dx = Math.floorDiv(tx, S)
                 val t = (dy + 1) * 3 + (dx + 1)
                 if (!loaded[t]) { tiles[t] = heights(x + dx, y + dy); loaded[t] = true }
@@ -194,7 +199,8 @@ class ContourLayer(private val dem: Dem) : GeometryTileProvider {
         private const val INDEX = "valk-contours-index"
         private const val LABELS = "valk-contours-labels"
         private const val S = Dem.SIZE
-        private const val G = S + 1
+        /** Grid width: the tile's pixels and one more each side. */
+        private const val G = S + 2
         private const val FT = 0.3048
         /** Contours start here (2000 ft lines at Normal). */
         private const val MIN_ZOOM = 8

@@ -14,12 +14,15 @@ class ContourLine(val k: Int, val xy: FloatArray)
  * Neighboring grids that share an edge row/column produce lines that meet exactly.
  * Points closer than [tolerance] grid units to the simplified line are dropped.
  * Levels below [minK] (k * step < minK * step) aren't traced.
+ * With a [keep] box (lo, hi in grid units, both ways), each line gets a point exactly where it
+ * crosses the box's edges, and simplifying never moves it: neighbors tracing the same strip of
+ * heights then put their halves of a line through the same spot on their shared edge.
  *
  * Primitive arrays throughout: a busy tile has hundreds of lines and tens of thousands of points.
  */
 fun traceContours(
     heights: FloatArray, w: Int, h: Int, step: Float, onlyEvery: Int = 1, tolerance: Float = 0f,
-    minK: Int = Int.MIN_VALUE,
+    minK: Int = Int.MIN_VALUE, keep: Pair<Float, Float>? = null,
 ): List<ContourLine> {
     // Pass 1: crossing segments, as pairs of edge ids, grouped by level.
     // Edge ids: horizontal edge from (x,y) to (x+1,y) = 2*(y*w+x); vertical (x,y)-(x,y+1) = +1.
@@ -80,7 +83,9 @@ fun traceContours(
                 if (used[nx]) break
                 prev = cur; cur = nx
             }
-            if (pts.size >= 4) out.add(ContourLine(k, if (tolerance > 0f) simplify(pts, tolerance) else pts.toArray()))
+            if (pts.size < 4) return
+            val line = if (keep != null) withEdgePoints(pts, keep.first, keep.second) else pts
+            out.add(ContourLine(k, if (tolerance > 0f) simplify(line, tolerance, keep) else line.toArray()))
         }
         // Open lines from their ends first, then whatever is left is loops.
         for (j in 0 until n) { val e = a[j]; if (!used[e] && n2[e] < 0) walk(e) }
@@ -102,11 +107,52 @@ private fun point(e: Int, hs: FloatArray, w: Int, v: Float, out: FloatList) {
     }
 }
 
-/** Douglas-Peucker on interleaved x,y points; keeps both ends. */
-private fun simplify(p: FloatList, tol: Float): FloatArray {
+/** [p] with a point added wherever it crosses x or y = [lo] or [hi]. */
+private fun withEdgePoints(p: FloatList, lo: Float, hi: Float): FloatList {
+    val out = FloatList()
+    val d = p.data
+    val ts = FloatArray(4)
+    for (i in 0 until p.size / 2) {
+        val x = d[2 * i]; val y = d[2 * i + 1]
+        if (i > 0) {
+            val px = d[2 * i - 2]; val py = d[2 * i - 1]
+            var m = 0
+            for (e in floatArrayOf(lo, hi)) {
+                if ((px - e) * (x - e) < 0) ts[m++] = (e - px) / (x - px)
+                if ((py - e) * (y - e) < 0) ts[m++] = (e - py) / (y - py)
+            }
+            ts.sort(0, m)
+            for (j in 0 until m) {
+                val t = ts[j]
+                // Exactly on the edge it crosses, so both tiles agree to the bit.
+                var ex = px + t * (x - px); var ey = py + t * (y - py)
+                for (e in floatArrayOf(lo, hi)) {
+                    if ((px - e) * (x - e) < 0 && Math.abs(ex - e) < 1e-3f) ex = e
+                    if ((py - e) * (y - e) < 0 && Math.abs(ey - e) < 1e-3f) ey = e
+                }
+                out.add(ex); out.add(ey)
+            }
+        }
+        out.add(x); out.add(y)
+    }
+    return out
+}
+
+/** Douglas-Peucker on interleaved x,y points; keeps both ends, and points on the [box] edges. */
+private fun simplify(p: FloatList, tol: Float, box: Pair<Float, Float>? = null): FloatArray {
     val n = p.size / 2
     val keep = BooleanArray(n); keep[0] = true; keep[n - 1] = true
-    val stack = IntList(); stack.add2(0, n - 1)
+    val stack = IntList()
+    if (box == null) stack.add2(0, n - 1) else {
+        // Split at the kept points and simplify each piece on its own.
+        var from = 0
+        for (i in 1 until n) {
+            val x = p.data[2 * i]; val y = p.data[2 * i + 1]
+            if (i == n - 1 || x == box.first || x == box.second || y == box.first || y == box.second) {
+                keep[i] = true; stack.add2(from, i); from = i
+            }
+        }
+    }
     val t2 = tol * tol
     val d = p.data
     while (stack.size > 0) {

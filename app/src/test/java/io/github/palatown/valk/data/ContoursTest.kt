@@ -67,4 +67,20 @@ class ContoursTest {
         assertTrue(a.isNotEmpty())
         assertEquals(a, b)
     }
+
+    @Test fun overlappingTilesCrossTheirSharedEdgeAtTheSamePoints() {
+        // As the map's tiles are traced: two grids overlapping by two columns, whose shared edge
+        // is x = 30.5 in the left one and 0.5 in the right, with lines simplified.
+        val full = cone(62, 21, 30.0, 25.0)
+        fun cols(from: Int) = FloatArray(32 * 21) { i -> full[(i / 32) * 62 + from + i % 32] }
+        val left = traceContours(cols(0), 32, 21, 5f, tolerance = 2f, keep = 0.5f to 30.5f)
+        val right = traceContours(cols(30), 32, 21, 5f, tolerance = 2f, keep = 0.5f to 30.5f)
+        fun onEdge(ls: List<ContourLine>, x: Float) = ls.flatMap { l ->
+            (0 until l.xy.size / 2).filter { l.xy[2 * it] == x }.map { l.k to l.xy[2 * it + 1] }
+        }.sortedWith(compareBy({ it.first }, { it.second }))
+        val a = onEdge(left, 30.5f); val b = onEdge(right, 0.5f)
+        assertTrue(a.isNotEmpty())
+        assertEquals(a.map { it.first }, b.map { it.first })
+        for (i in a.indices) assertEquals(a[i].second, b[i].second, 1e-4f)
+    }
 }
