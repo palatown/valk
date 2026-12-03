@@ -776,7 +776,7 @@ private fun saveCamera(context: Context, c: CameraPosition) {
 private const val CAMERA_PREFS = "camera"
 
 /** "3 min ago" and the like, for status lines. */
-private fun agoShort(ms: Long): String {
+internal fun agoShort(ms: Long): String {
     val m = (System.currentTimeMillis() - ms) / 60_000
     return when {
         m < 1 -> "just now"

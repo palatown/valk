@@ -41,6 +41,8 @@ private val QPE = DataSource("Past precipitation", "Daily estimates from radar a
     "NOAA National Weather Service River Forecast Centers (public domain)", "https://water.noaa.gov/")
 private val SNOW = DataSource("Snow on the ground", "Daily snow depth and water equivalent, 1 km grid",
     "NOAA National Operational Hydrologic Remote Sensing Center, National Snow Analyses (public domain)", "https://www.nohrsc.noaa.gov/nsa/")
+private val FORECAST = DataSource("Point forecasts", "The forecast for a tapped spot, US only: 7 days, snow level and snowfall",
+    "NOAA National Weather Service, api.weather.gov (public domain)", "https://www.weather.gov/documentation/services-web-api")
 private val MAPLIBRE = DataSource("Map engine", "Draws the map", "MapLibre Native (BSD)", "https://maplibre.org")
 
 /** Data sources, in use first, then build details. */
@@ -55,6 +57,7 @@ fun AboutSheet(inUse: InUse, onOpen: (String) -> Unit) {
         QPF to (inUse.precip == PrecipKind.FORECAST),
         QPE to (inUse.precip == PrecipKind.PAST),
         SNOW to (inUse.precip == PrecipKind.SNOW),
+        FORECAST to false,
         MAPLIBRE to true,
     )
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {

@@ -35,7 +35,7 @@ import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Point
 
-/** What's at a tapped spot: coordinates (tap to copy), elevation, and the precipitation map's value. */
+/** What's at a tapped spot: coordinates (tap to copy), elevation, the precipitation map's value and the forecast. */
 @Composable
 /** [precipName]: what the precipitation map is, e.g. "Past 7 days". */
 fun PointCard(p: PointInfo, precipName: String?, onCopy: (String) -> Unit, onClose: () -> Unit) {
@@ -72,6 +72,7 @@ fun PointCard(p: PointInfo, precipName: String?, onCopy: (String) -> Unit, onClo
                     Modifier.weight(1f),
                 ) else Spacer(Modifier.weight(1f))
             }
+            ForecastSection(p)
         }
     }
 }

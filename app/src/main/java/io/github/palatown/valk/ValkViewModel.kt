@@ -39,11 +39,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** A tapped point: elevation and the showing precipitation map's value there, as they come in. */
+/** A tapped point: elevation, the showing precipitation map's value and the forecast there, as they come in. */
 data class PointInfo(
     val lat: Double, val lon: Double,
     val eleM: Double? = null, val eleDone: Boolean = false,
     val precip: PrecipProduct? = null, val precipValue: String? = null, val precipDone: Boolean = false,
+    /** The NWS forecast: a kept one shows at once and is replaced when a newer one comes. */
+    val forecast: io.github.palatown.valk.data.PointForecast? = null, val forecastDone: Boolean = false,
+    /** Why there's no new forecast ("Needs signal", "No NWS forecast here"); null if there is one. */
+    val forecastNote: String? = null,
 )
 
 /** One folder in the tree, with how many items sit anywhere beneath it. */
@@ -269,6 +273,23 @@ class ValkViewModel(app: Application) : AndroidViewModel(app) {
                 point.value = point.value?.takeIf { it.lat == lat && it.lon == lon }?.copy(eleM = e, eleDone = true)
             }
             launch { pointPrecip(lat, lon) }
+            launch { pointForecast(lat, lon) }
+        }
+    }
+
+    private val forecasts = io.github.palatown.valk.data.Forecasts(java.io.File(app.filesDir, "forecast"))
+
+    private fun pointForecast(lat: Double, lon: Double) {
+        fun update(f: (PointInfo) -> PointInfo) { point.value = point.value?.takeIf { it.lat == lat && it.lon == lon }?.let(f) }
+        forecasts.cached(lat, lon)?.let { kept -> update { it.copy(forecast = kept) } }
+        try {
+            val f = forecasts.get(lat, lon)
+            update { it.copy(forecast = f, forecastDone = true, forecastNote = null) }
+        } catch (e: io.github.palatown.valk.data.NoForecastHere) {
+            update { it.copy(forecast = null, forecastDone = true, forecastNote = "No NWS forecast here (US only)") }
+        } catch (e: Exception) {
+            Log.w(TAG, "forecast: ${e.message}")
+            update { it.copy(forecastDone = true, forecastNote = if (e is java.io.IOException) "Needs signal" else "Couldn't get it: ${e.message}") }
         }
     }
 
