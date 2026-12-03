@@ -44,8 +44,6 @@ data class PrecipStyle(val product: PrecipProduct? = null, val opacity: Float = 
 object PrecipLayer {
     private const val SOURCE = "valk-precip"
     private const val LAYER = "valk-precip"
-    /** The data is a ~4 km grid: past this the map just enlarges the z8 tiles, so fewer to fetch and keep. */
-    private const val MAX_ZOOM = 8
     /** Tile URL on the map now; a new run or product swaps the source. */
     private var shown: String? = null
 
@@ -56,7 +54,7 @@ object PrecipLayer {
             style.removeLayer(LAYER); style.removeSource(SOURCE)
             shown = url
             if (url == null) return
-            style.addSource(RasterSource(SOURCE, TileSet("2.1.0", url).apply { maxZoom = MAX_ZOOM.toFloat() }, 256))
+            style.addSource(RasterSource(SOURCE, TileSet("2.1.0", url).apply { maxZoom = p!!.maxZoom.toFloat() }, 256))
             val layer = RasterLayer(LAYER, SOURCE)
             val below = listOf("valk-contours-minor", "valk-sel-casing").firstOrNull { style.getLayer(it) != null }
             if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
@@ -73,7 +71,7 @@ private fun local(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefau
 
 /** Chip name: forecast days by weekday once their times are known ("Sun", "Wed–Thu"). */
 fun precipChip(p: PrecipProduct, meta: PrecipMeta?): String {
-    if (p.past || p.total || meta == null) return p.label
+    if (!p.forecast || p.total || meta == null) return p.label
     if (p.hours <= 6) return if (local(meta.start).toLocalDate() == java.time.LocalDate.now()) "Today" else p.label
     // Days run 00Z to 00Z (late afternoon to late afternoon here): name each by the day its middle falls on.
     val first = local(meta.start + 12 * 3_600_000L)
@@ -82,15 +80,17 @@ fun precipChip(p: PrecipProduct, meta: PrecipMeta?): String {
 
 /** "Sat Nov 14, 4 AM – Sat Nov 21, 4 AM" and, for forecasts, when NOAA made it. */
 fun precipWindow(p: PrecipProduct, meta: PrecipMeta): String {
+    if (p.snow) return "On the ground at ${WHEN_DATE.format(local(meta.end))}"
     val span = "${WHEN_DATE.format(local(meta.start))} – ${WHEN_DATE.format(local(meta.end))}"
     return if (p.past) "Total for $span" else "Forecast for $span\nIssued ${WHEN.format(local(meta.issued))}"
 }
 
 /** Short line for the map: "Past 7 days · to Sat 4 AM", "Sun · Sat 4 PM – Sun 4 PM", "Next 3 days · from Sat 4 PM". */
 fun precipBadge(p: PrecipProduct, meta: PrecipMeta?): String {
-    val name = if (p.past) "Past ${p.label}" else if (p.total) "Next ${p.label}" else precipChip(p, meta)
+    val name = if (p.snow) "Snow ${p.label.lowercase()}" else if (p.past) "Past ${p.label}" else if (p.total) "Next ${p.label}" else precipChip(p, meta)
     if (meta == null) return name
     return name + " · " + when {
+        p.snow -> WHEN.format(local(meta.end))
         p.past -> "to ${WHEN.format(local(meta.end))}"
         p.total -> "from ${WHEN.format(local(meta.start))}"
         else -> "${WHEN.format(local(meta.start))} – ${WHEN.format(local(meta.end))}"
@@ -104,7 +104,7 @@ fun PrecipSheet(
     metas: Map<PrecipProduct, PrecipMeta>, legend: List<LegendEntry>, status: String?,
 ) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
-        Text("Precipitation", style = MaterialTheme.typography.titleMedium)
+        Text("Precipitation and snow", style = MaterialTheme.typography.titleMedium)
         Text("NOAA, US only. Tap the selected one again to hide it.", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
 
         @Composable
@@ -120,8 +120,8 @@ fun PrecipSheet(
         }
         HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 4.dp))
         Text("Forecast", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        row("By day", PrecipProduct.entries.filter { !it.past && !it.total })
-        row("Total over the next", PrecipProduct.entries.filter { !it.past && it.total })
+        row("By day", PrecipProduct.entries.filter { it.forecast && !it.total })
+        row("Total over the next", PrecipProduct.entries.filter { it.forecast && it.total })
         HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 4.dp))
         Text("Past", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         // NOAA makes these once a day, so they stop at early this morning; say so, with the time.
@@ -134,13 +134,21 @@ fun PrecipSheet(
             style = MaterialTheme.typography.bodySmall, color = Color.Gray,
         )
         row("Total over the last", PrecipProduct.entries.filter { it.past })
+        HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 4.dp))
+        Text("Snow on the ground", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        Text(
+            "NOAA's snow model on a 1 km grid, kept in step with stations, flights and satellites. Once a day, " +
+                "as of 06 UTC (late evening in the US). Water equivalent is how much water the snow would melt to.",
+            style = MaterialTheme.typography.bodySmall, color = Color.Gray,
+        )
+        row("Latest", PrecipProduct.entries.filter { it.snow })
 
         val p = style.product
         if (p != null) {
             HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 8.dp))
             metas[p]?.let { Text(precipWindow(p, it), style = MaterialTheme.typography.bodyMedium) }
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.Gray) }
-            if (legend.isNotEmpty()) Legend(legend)
+            if (legend.isNotEmpty()) Legend(legend, p.snow)
             Text("Opacity", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
             Slider(value = style.opacity, onValueChange = { onStyle(style.copy(opacity = (it * 20).roundToInt() / 20f)) }, valueRange = 0.2f..1f)
         }
@@ -150,7 +158,13 @@ fun PrecipSheet(
 /** NOAA's color key, wettest last, without the "nothing" and "missing" entries. */
 /** The legend's classes, driest first, with short labels and their swatches. */
 @Composable
-private fun rememberLegend(entries: List<LegendEntry>) = remember(entries) {
+private fun rememberLegend(entries: List<LegendEntry>, snow: Boolean) = remember(entries, snow) {
+    // The first class, a trace under 1 cm, is drawn clear like bare ground, so it has no swatch to show.
+    if (snow) return@remember entries.mapNotNull { e ->
+        val (a, b) = e.label.split('-').map { it.trim() }.let { it.getOrElse(0) { "" } to it.getOrElse(1) { "" } }
+        if (a.toDoubleOrNull() == 0.0) null
+        else "${Precip.inches(a)}–${Precip.inches(b)}" to BitmapFactory.decodeByteArray(e.png, 0, e.png.size)?.asImageBitmap()
+    }
     entries.filter { e -> val l = e.label.lowercase(); !l.startsWith("missing") && !l.startsWith("less than") && l != "0" }
         .reversed()
         .map { it.label.replace(" (inches)", "").replace("Greater than or equal to ", "≥").replace(" to ", "–").replace(".00", "") to
@@ -159,8 +173,8 @@ private fun rememberLegend(entries: List<LegendEntry>) = remember(entries) {
 
 /** The legend on the map, under the precipitation chip: a column of swatches, wettest at the bottom. */
 @Composable
-fun MapLegend(entries: List<LegendEntry>, modifier: Modifier = Modifier) {
-    val shown = rememberLegend(entries)
+fun MapLegend(entries: List<LegendEntry>, modifier: Modifier = Modifier, snow: Boolean = false) {
+    val shown = rememberLegend(entries, snow)
     if (shown.isEmpty()) return
     androidx.compose.material3.Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp), tonalElevation = 3.dp,
         shadowElevation = 4.dp, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f), modifier = modifier) {
@@ -175,8 +189,8 @@ fun MapLegend(entries: List<LegendEntry>, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Legend(entries: List<LegendEntry>) {
-    val shown = rememberLegend(entries)
+private fun Legend(entries: List<LegendEntry>, snow: Boolean) {
+    val shown = rememberLegend(entries, snow)
     Text("Inches", style = MaterialTheme.typography.labelSmall, color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         for ((label, img) in shown) Column(horizontalAlignment = Alignment.CenterHorizontally) {

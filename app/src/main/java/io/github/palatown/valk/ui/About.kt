@@ -1,5 +1,6 @@
 package io.github.palatown.valk.ui
 
+import io.github.palatown.valk.data.PrecipKind
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +23,7 @@ import java.time.format.DateTimeFormatter
 class DataSource(val name: String, val what: String, val credit: String, val url: String)
 
 /** What's on the map now, so About can split sources into in use and available. */
-data class InUse(val baseMap: BaseMap, val relief: Boolean, val contours: Boolean, val quakes: Boolean, val precip: Boolean, val pastPrecip: Boolean)
+data class InUse(val baseMap: BaseMap, val relief: Boolean, val contours: Boolean, val quakes: Boolean, val precip: PrecipKind?)
 
 private val STREETS = DataSource("OpenStreetMap base map", "Roads, trails, places, water. Offline file on the phone; fonts and icons fetched once",
     "© OpenStreetMap contributors, map style and build by Protomaps", "https://protomaps.com")
@@ -38,6 +39,8 @@ private val QPF = DataSource("Precipitation forecast", "Forecast amounts by day 
     "NOAA Weather Prediction Center (public domain)", "https://www.wpc.ncep.noaa.gov/qpf/qpf2.shtml")
 private val QPE = DataSource("Past precipitation", "Daily estimates from radar and rain gauges",
     "NOAA National Weather Service River Forecast Centers (public domain)", "https://water.noaa.gov/")
+private val SNOW = DataSource("Snow on the ground", "Daily snow depth and water equivalent, 1 km grid",
+    "NOAA National Operational Hydrologic Remote Sensing Center, National Snow Analyses (public domain)", "https://www.nohrsc.noaa.gov/nsa/")
 private val MAPLIBRE = DataSource("Map engine", "Draws the map", "MapLibre Native (BSD)", "https://maplibre.org")
 
 /** Data sources, in use first, then build details. */
@@ -49,8 +52,9 @@ fun AboutSheet(inUse: InUse, onOpen: (String) -> Unit) {
         OTM to (inUse.baseMap == BaseMap.OPENTOPO),
         ELEVATION to (inUse.relief || inUse.contours),
         QUAKES to inUse.quakes,
-        QPF to (inUse.precip && !inUse.pastPrecip),
-        QPE to (inUse.precip && inUse.pastPrecip),
+        QPF to (inUse.precip == PrecipKind.FORECAST),
+        QPE to (inUse.precip == PrecipKind.PAST),
+        SNOW to (inUse.precip == PrecipKind.SNOW),
         MAPLIBRE to true,
     )
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {

@@ -11,33 +11,44 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
 /**
- * Precipitation maps from NOAA's public map services (mapservices.weather.noaa.gov), US only:
+ * Precipitation and snow maps from NOAA's public map services (mapservices.weather.noaa.gov), US only:
  * - Forecast: Weather Prediction Center QPF, by day out to 7 days and as running totals.
  * - Past: River Forecast Center QPE (radar and gauges), totals over the last N days ending 12Z.
- * NOAA renders both as images in its standard colors; the map asks for them as tiles.
+ * - Snow on the ground: the NOHRSC National Snow Analysis, a 1 km snow model kept in step with
+ *   stations, airborne and satellite observations, as of 06Z each day.
+ * NOAA renders them as images in its standard colors; the map asks for them as tiles.
  */
-enum class PrecipProduct(val past: Boolean, val label: String, private val service: String, val layer: Int, val hours: Int, val total: Boolean) {
+enum class PrecipKind { FORECAST, PAST, SNOW }
+
+enum class PrecipProduct(val kind: PrecipKind, val label: String, private val service: String, val layer: Int, val hours: Int, val total: Boolean) {
     // The first 6 hours of the latest issue: the rest of today up to where Day 1 starts.
-    NEXT6(false, "Next 6 hours", WPC, 13, 6, false),
-    DAY1(false, "Day 1", WPC, 1, 24, false),
-    DAY2(false, "Day 2", WPC, 2, 24, false),
-    DAY3(false, "Day 3", WPC, 3, 24, false),
-    DAY45(false, "Days 4–5", WPC, 4, 48, false),
-    DAY67(false, "Days 6–7", WPC, 5, 48, false),
-    NEXT2(false, "2 days", WPC, 8, 48, true),
-    NEXT3(false, "3 days", WPC, 9, 72, true),
-    NEXT5(false, "5 days", WPC, 10, 120, true),
-    NEXT7(false, "7 days", WPC, 11, 168, true),
+    NEXT6(PrecipKind.FORECAST, "Next 6 hours", WPC, 13, 6, false),
+    DAY1(PrecipKind.FORECAST, "Day 1", WPC, 1, 24, false),
+    DAY2(PrecipKind.FORECAST, "Day 2", WPC, 2, 24, false),
+    DAY3(PrecipKind.FORECAST, "Day 3", WPC, 3, 24, false),
+    DAY45(PrecipKind.FORECAST, "Days 4–5", WPC, 4, 48, false),
+    DAY67(PrecipKind.FORECAST, "Days 6–7", WPC, 5, 48, false),
+    NEXT2(PrecipKind.FORECAST, "2 days", WPC, 8, 48, true),
+    NEXT3(PrecipKind.FORECAST, "3 days", WPC, 9, 72, true),
+    NEXT5(PrecipKind.FORECAST, "5 days", WPC, 10, 120, true),
+    NEXT7(PrecipKind.FORECAST, "7 days", WPC, 11, 168, true),
     // The rolling hourly 24-hour total is all "missing" in the Northwest (that River Forecast
     // Center makes daily estimates only), so use the daily one, ending 12Z like the rest.
-    PAST1(true, "1 day", RFC, 32, 24, true),
-    LAST2(true, "2 days", RFC, 36, 48, true),
-    LAST3(true, "3 days", RFC, 40, 72, true),
-    LAST7(true, "7 days", RFC, 56, 168, true),
-    LAST14(true, "14 days", RFC, 64, 336, true),
-    LAST30(true, "30 days", RFC, 68, 720, true);
+    PAST1(PrecipKind.PAST, "1 day", RFC, 32, 24, true),
+    LAST2(PrecipKind.PAST, "2 days", RFC, 36, 48, true),
+    LAST3(PrecipKind.PAST, "3 days", RFC, 40, 72, true),
+    LAST7(PrecipKind.PAST, "7 days", RFC, 56, 168, true),
+    LAST14(PrecipKind.PAST, "14 days", RFC, 64, 336, true),
+    LAST30(PrecipKind.PAST, "30 days", RFC, 68, 720, true),
+    SNOW_DEPTH(PrecipKind.SNOW, "Depth", SNOW, 3, 0, false),
+    SNOW_WATER(PrecipKind.SNOW, "Water equivalent", SNOW, 7, 0, false);
 
     val serviceUrl get() = "$BASE/$service"
+    val past get() = kind == PrecipKind.PAST
+    val snow get() = kind == PrecipKind.SNOW
+    val forecast get() = kind == PrecipKind.FORECAST
+    /** The snow model's grid is 1 km, the rest about 4 km: past this the map enlarges the last tiles. */
+    val maxZoom get() = if (snow) 9 else 8
 
     companion object {
         const val BASE = "https://mapservices.weather.noaa.gov"
@@ -46,6 +57,7 @@ enum class PrecipProduct(val past: Boolean, val label: String, private val servi
 
 private const val WPC = "vector/rest/services/precip/wpc_qpf/MapServer"
 private const val RFC = "raster/rest/services/obs/rfc_qpe/MapServer"
+private const val SNOW = "raster/rest/services/snow/NOHRSC_Snow_Analysis/MapServer"
 
 /** When a product's data is for (epoch ms), and when NOAA made it. */
 data class PrecipMeta(val start: Long, val end: Long, val issued: Long, val fetched: Long)
@@ -63,9 +75,14 @@ class Precip(private val root: File) {
     /** Asks NOAA which run of [p] is current; throws if it can't. */
     fun fetchMeta(p: PrecipProduct): PrecipMeta {
         val now = System.currentTimeMillis()
-        val meta = if (!p.past) {
+        val meta = if (p.forecast) {
             val a = query("${p.serviceUrl}/${p.layer}/query?where=1%3D1&outFields=start_time,end_time,issue_time&returnGeometry=false&resultRecordCount=1&f=json")
             PrecipMeta(utc(a.getString("start_time")), utc(a.getString("end_time")), utc(a.getString("issue_time")), now)
+        } else if (p.snow) {
+            // One analysis, valid at 06Z; the footprint layer just before the image carries its time.
+            val a = query("${p.serviceUrl}/${p.layer - 1}/query?where=1%3D1&outFields=idp_validtime&returnGeometry=false&f=json")
+            val at = a.getLong("idp_validtime")
+            PrecipMeta(at, at, at, now)
         } else {
             // The footprint layer just before each image layer carries the analysis time (the end).
             val a = query("${p.serviceUrl}/${p.layer - 1}/query?where=name+like+%27%25conus%27&outFields=idp_issueddate&returnGeometry=false&f=json")
@@ -80,7 +97,7 @@ class Precip(private val root: File) {
 
     /** Color key for [p], from disk or NOAA; empty if neither has it. */
     fun legend(p: PrecipProduct): List<LegendEntry> {
-        val f = File(root, "legend-${if (p.past) "rfc" else "wpc"}.json")
+        val f = File(root, "legend-${p.kind.name.lowercase()}.json")
         val json = f.takeIf { it.exists() && System.currentTimeMillis() - it.lastModified() < 7 * 86_400_000L }?.readText()
             ?: try { get("${p.serviceUrl}/legend?f=json").also { root.mkdirs(); f.writeText(it) } } catch (e: Exception) {
                 Log.w(TAG, "legend: ${e.message}"); f.takeIf { it.exists() }?.readText()
@@ -117,6 +134,12 @@ class Precip(private val root: File) {
 
     companion object {
         private const val TAG = "valk"
+
+        /** "0.98" → "1", "2.00" → "2", "0.39" → "0.4", "197" → "197": NOAA's classes are centimeters in inches. */
+        fun inches(v: String): String {
+            val d = v.trim().toDoubleOrNull() ?: return v.trim()
+            return if (d >= 0.95) Math.round(d).toString() else "%.1f".format(d).trimEnd('0').trimEnd('.')
+        }
         private val TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
 
         /** Map tiles for [p] as of run [meta]: NOAA draws each 256 px tile for its box. */
@@ -169,14 +192,14 @@ class Precip(private val root: File) {
         if (legend.isEmpty()) return null
         val mx = lon * HALF / 180
         val my = Math.log(Math.tan((90 + lat) * Math.PI / 360)) * HALF / Math.PI
-        // The map asks for tiles up to z8; take the most detailed copy there is.
-        for (z in 8 downTo 0) {
+        // The map asks for tiles up to its max zoom; take the most detailed copy there is.
+        for (z in p.maxZoom downTo 0) {
             val f = pointTile(p, meta, z, mx, my) ?: continue
             if (f.first.exists()) return classify(f.first, f.second, f.third, p, legend)
         }
-        val (f, px, py) = pointTile(p, meta, 8, mx, my) ?: return null
+        val (f, px, py) = pointTile(p, meta, p.maxZoom, mx, my) ?: return null
         return try {
-            val size = 2 * HALF / 256
+            val size = 2 * HALF / (1 shl p.maxZoom)
             val x = Math.floor((mx + HALF) / size).toInt(); val y = Math.floor((HALF - my) / size).toInt()
             val bbox = "${-HALF + x * size},${HALF - (y + 1) * size},${-HALF + (x + 1) * size},${HALF - y * size}"
             val bytes = Http.open(tiles(p, meta).replace("{bbox-epsg-3857}", bbox)).inputStream.use { it.readBytes() }
@@ -199,7 +222,7 @@ class Precip(private val root: File) {
         val bmp = android.graphics.BitmapFactory.decodeFile(f.path) ?: return null
         val c = bmp.getPixel(px * bmp.width / 256, py * bmp.height / 256)
         bmp.recycle()
-        if (android.graphics.Color.alpha(c) < 40) return "None"
+        if (android.graphics.Color.alpha(c) < 40) return if (p.snow) "No snow" else "None"
         var best = -1; var bestD = Int.MAX_VALUE
         for ((i, e) in legend.withIndex()) {
             val sw = android.graphics.BitmapFactory.decodeByteArray(e.png, 0, e.png.size) ?: continue
@@ -215,12 +238,19 @@ class Precip(private val root: File) {
 
     private fun sq(v: Int) = v * v
 
+    /** "0.98 -2.00" → "1–2 in"; the first class, under 1 cm, is a trace. */
+    private fun snowClass(l: String): String {
+        val (a, b) = l.split('-').map { it.trim() }.takeIf { it.size == 2 } ?: return l
+        return if (a.toDoubleOrNull() == 0.0) "Trace (under $b in)" else "${inches(a)}–${inches(b)} in"
+    }
+
     /**
      * A class as a range. Past (RFC) labels are ranges already ("1 to 1.5"); forecast (WPC)
      * labels are each band's floor, wettest first, so the range runs to the label above.
      */
     private fun className(legend: List<LegendEntry>, i: Int, p: PrecipProduct): String {
         val l = legend[i].label.replace(" (inches)", "").trim()
+        if (p.snow) return snowClass(l)
         if (p.past) return when {
             l.startsWith("Greater than or equal to") -> "≥" + l.removePrefix("Greater than or equal to").trim() + " in"
             l.startsWith("Less than") -> "Under " + l.removePrefix("Less than").trim() + " in"

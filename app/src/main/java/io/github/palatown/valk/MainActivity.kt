@@ -406,7 +406,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
             MapDrawer("menuFolded", atTop = true) {
                 FloatingActionButton(onClick = { closeMenus(); showFolders = true }) { Icon(Icons.Default.Folder, contentDescription = "Folders") }
                 FloatingActionButton(onClick = { closeMenus(); showLayers = true }) { Icon(Icons.Default.Layers, contentDescription = "Map layers") }
-                FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation") }
+                FloatingActionButton(onClick = { closeMenus(); showPrecip = true }) { Icon(Icons.Default.WaterDrop, contentDescription = "Precipitation and snow") }
             }
             // These stay out when the others fold, and show only when they'd do something.
             val rotated = kotlin.math.abs(((bearing + 180) % 360 + 360) % 360 - 180) > 0.5
@@ -435,7 +435,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                 ) { Icon(Icons.Default.MyLocation, contentDescription = "Go to my location") }
             }
         }
-        // What precipitation map is showing, so its colors aren't a mystery; tap for the menu.
+        // What precipitation or snow map is showing, so its colors aren't a mystery; tap for the menu.
         precipStyle.product?.let { p ->
             Column(Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Surface(
@@ -447,7 +447,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
                     )
                 }
                 // The colors' meaning, right where they are.
-                MapLegend(precipLegend)
+                MapLegend(precipLegend, snow = p.snow)
             }
         }
         } // not editing offline areas
@@ -467,7 +467,7 @@ fun MapScreen(vm: ValkViewModel = viewModel()) {
         if (showAbout) {
             MapSheet(onDismiss = { showAbout = false }) {
                 AboutSheet(
-                    InUse(baseMap, reliefShown, contoursShown.on, quakeStyle.on, precipStyle.product != null, precipStyle.product?.past == true),
+                    InUse(baseMap, reliefShown, contoursShown.on, quakeStyle.on, precipStyle.product?.kind),
                     onOpen = { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) },
                 )
             }
