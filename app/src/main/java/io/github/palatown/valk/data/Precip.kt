@@ -47,8 +47,12 @@ enum class PrecipProduct(val kind: PrecipKind, val label: String, private val se
     val past get() = kind == PrecipKind.PAST
     val snow get() = kind == PrecipKind.SNOW
     val forecast get() = kind == PrecipKind.FORECAST
-    /** The snow model's grid is 1 km, the rest about 4 km: past this the map enlarges the last tiles. */
-    val maxZoom get() = if (snow) 9 else 8
+    /**
+     * The zoom where a tile pixel is about one grid cell (1 km for snow at US latitudes). NOAA draws
+     * cells as hard squares, so past this the map enlarges these tiles itself, blending pixels
+     * smoothly, rather than fetching tiles made of blocks.
+     */
+    val maxZoom get() = if (snow) 7 else 8
 
     companion object {
         const val BASE = "https://mapservices.weather.noaa.gov"

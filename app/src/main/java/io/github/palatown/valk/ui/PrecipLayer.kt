@@ -29,6 +29,8 @@ import io.github.palatown.valk.data.PrecipMeta
 import io.github.palatown.valk.data.PrecipProduct
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.PropertyFactory.rasterOpacity
+import org.maplibre.android.style.layers.PropertyFactory.rasterResampling
+import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.RasterLayer
 import org.maplibre.android.style.sources.RasterSource
 import org.maplibre.android.style.sources.TileSet
@@ -55,7 +57,7 @@ object PrecipLayer {
             shown = url
             if (url == null) return
             style.addSource(RasterSource(SOURCE, TileSet("2.1.0", url).apply { maxZoom = p!!.maxZoom.toFloat() }, 256))
-            val layer = RasterLayer(LAYER, SOURCE)
+            val layer = RasterLayer(LAYER, SOURCE).withProperties(rasterResampling(Property.RASTER_RESAMPLING_LINEAR))
             val below = listOf("valk-contours-minor", "valk-sel-casing").firstOrNull { style.getLayer(it) != null }
             if (below != null) style.addLayerBelow(layer, below) else style.addLayer(layer)
         }
